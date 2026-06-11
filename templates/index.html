@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TalkToData - NL2SQL Tool</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 TalkToData</h1>
+            <p>Type a question in plain English to query your database.</p>
+        </header>
+
+        <main>
+            <section class="input-section">
+                <input type="text" id="query-input" placeholder="e.g., What is our highest priced product?">
+                <button id="submit-btn">Run Query</button>
+            </section>
+
+            <div id="loading" class="hidden">Thinking and querying database...</div>
+
+            <div id="error-container" class="error hidden"></div>
+
+            <section id="results-section" class="hidden">
+                <div class="card">
+                    <h3>🤖 Generated SQL Statement</h3>
+                    <pre><code id="sql-output"></code></pre>
+                </div>
+
+                <div class="card">
+                    <h3>📋 Database Results</h3>
+                    <div class="table-responsive">
+                        <table id="data-table">
+                            <thead id="table-head"></thead>
+                            <tbody id="table-body"></tbody>
+                        </table>
+                    </div>
+                    
+                    <div id="chart-wrapper" class="hidden" style="margin-top: 30px; position: relative; height:300px; width:100%">
+                        <canvas id="myChart"></canvas>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

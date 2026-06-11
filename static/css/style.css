@@ -1,0 +1,128 @@
+:root {
+    --primary: #39FF14;
+    --bg: #0a0a0a;
+    --card: #161616;
+    --text: #ffffff;
+    --muted: #daffde;
+}
+
+body {
+    font-family: 'Urbanist', sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px;
+}
+
+.container { width: 100%; max-width: 900px; }
+header { text-align: center; margin-bottom: 50px; }
+h1 { font-size: 3rem; margin: 0; color: var(--primary); }
+
+.input-section {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 40px;
+}
+
+input {
+    flex-grow: 1;
+    background: var(--card);
+    border: 1px solid #333;
+    padding: 15px 20px;
+    border-radius: 8px;
+    color: white;
+    font-size: 1.1rem;
+}
+
+button {
+    background: var(--primary);
+    border: none;
+    padding: 0 30px;
+    border-radius: 8px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.2s;
+}
+
+button:hover { transform: translateY(-2px); }
+
+.card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 25px;
+    margin-bottom: 30px;
+    border: 1px solid #222;
+}
+
+pre {
+    background: #000;
+    padding: 20px;
+    border-radius: 8px;
+    overflow-x: auto;
+    color: var(--primary);
+}
+
+table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+th { text-align: left; padding: 12px; border-bottom: 2px solid #333; color: var(--primary); }
+td { padding: 12px; border-bottom: 1px solid #222; }
+
+.hidden { display: none; }
+.error { color: #ff4444; background: rgba(255, 68, 68, 0.1); padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+
+### Step 10: Create the Logic (`static/js/app.js`)
+Inside your `static/js` folder, create `app.js` to handle the API connection:
+
+```javascript
+document.getElementById('submit-btn').addEventListener('click', async () => {
+    const input = document.getElementById('query-input');
+    const question = input.value.trim();
+    
+    if (!question) return;
+
+    // UI Updates
+    document.getElementById('loading').classList.remove('hidden');
+    document.getElementById('results-section').classList.add('hidden');
+    document.getElementById('error-container').classList.add('hidden');
+
+    try {
+        const response = await fetch('/generate-and-run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question })
+        });
+
+        const result = await response.json();
+
+        if (result.error) {
+            throw new Error(result.error);
+        }
+
+        // Display SQL
+        document.getElementById('sql-output').textContent = result.sql;
+
+        // Render Table
+        renderTable(result.columns, result.data);
+
+        document.getElementById('results-section').classList.remove('hidden');
+    } catch (err) {
+        const errDiv = document.getElementById('error-container');
+        errDiv.textContent = err.message;
+        errDiv.classList.remove('hidden');
+    } finally {
+        document.getElementById('loading').classList.add('hidden');
+    }
+});
+
+function renderTable(columns, data) {
+    const head = document.getElementById('table-head');
+    const body = document.getElementById('table-body');
+    
+    head.innerHTML = `<tr>${columns.map(c => `<th>${c}</th>`).join('')}</tr>`;
+    body.innerHTML = data.map(row => 
+        `<tr>${columns.map(c => `<td>${row[c]}</td>`).join('')}</tr>`
+    ).join('');
+}
+
+Once you save these, restart your `app.py` and refresh your browser. You can now literally **TalkToData**! How does it feel to see your first generated SQL?
