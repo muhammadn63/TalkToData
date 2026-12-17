@@ -93,6 +93,22 @@ SYSTEM_PROMPT = (
 )
 
 
+def schema_map(db_path=DB_PATH):
+    """A short map of the database for the hybrid agent: every table and how the
+    tables connect (foreign keys), but no column details. The agent looks those
+    up with describe_table when it needs them."""
+    conn = connect_readonly(db_path)
+    try:
+        lines = []
+        for table in _table_names(db_path):
+            fks = [f"{fk[3]} -> {fk[2]}.{fk[4]}"
+                   for fk in conn.execute(f'PRAGMA foreign_key_list("{table}")')]
+            lines.append(f"{table}" + (f"  (links: {'; '.join(fks)})" if fks else ""))
+    finally:
+        conn.close()
+    return "\n".join(lines)
+
+
 # --- Tools (all read-only) ---------------------------------------------------
 
 def _table_names(db_path=DB_PATH):
@@ -174,28 +190,35 @@ def call_tool(name, args, db_path=DB_PATH):
 
 # --- Agent loop --------------------------------------------------------------
 
-def agent_generate_sql(question, max_steps=MAX_STEPS):
+def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
     """Let the model use the tools, then return (final_sql, steps).
 
     steps is a list of (tool_name, arguments) so you can see what the agent did.
+    hybrid=True also puts a short map of all tables and their links in the prompt,
+    so the agent can't miss a join path, and still uses tools for the details.
     """
+    system = SYSTEM_PROMPT
+    if hybrid:
+        system += ("\n\nDatabase map (every table and its foreign-key links; use "
+                   "describe_table for columns):\n" + schema_map())
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {"role": "user", "content": question},
     ]
     steps = []
-    last_tested_sql = ""
+    last_good_sql = ""   # last query that ran without an error
+
 
     for _ in range(max_steps):
         response = get_client().chat.completions.create(
             model=MODEL, messages=messages, tools=TOOLS, temperature=0,
+            tool_choice="required",  # must call a tool every turn, never reply in prose
         )
         msg = response.choices[0].message
 
         if not msg.tool_calls:
-            # The model answered in text instead of calling submit_sql.
-            if msg.content and msg.content.strip():
-                return clean_sql(msg.content), steps
+            # Safety net: if the model still answers in text, never treat that
+            # text as SQL. Use the last query that ran successfully instead.
             break
 
         messages.append({
@@ -219,13 +242,15 @@ def agent_generate_sql(question, max_steps=MAX_STEPS):
             if name == "submit_sql":
                 return clean_sql(args.get("sql", "")), steps
 
-            if name == "run_query":
-                last_tested_sql = args.get("sql", "")
+            result = call_tool(name, args)
+            if name == "run_query" and "error" not in json.loads(result):
+                last_good_sql = args.get("sql", "")
             messages.append({
                 "role": "tool",
                 "tool_call_id": tc.id,
-                "content": call_tool(name, args),
+                "content": result,
             })
 
-    # Ran out of steps: fall back to the last query it tested, if any.
-    return clean_sql(last_tested_sql), steps
+    # Ran out of steps or answered in text: fall back to the last query that
+    # ran successfully, if any.
+    return clean_sql(last_good_sql), steps

@@ -8,6 +8,8 @@ Usage (from the project folder, with OPENAI_API_KEY in .env):
     python eval/run_eval.py heldout            # 10 held-out questions, one-shot
     python eval/run_eval.py --agent            # main set, agent version (agent.py)
     python eval/run_eval.py heldout --agent    # held-out set, agent version
+    python eval/run_eval.py --hybrid           # agent + table map in the prompt
+    python eval/run_eval.py --runs 3           # repeat 3 times and average (any mode)
 """
 import csv
 import json
@@ -57,25 +59,19 @@ def results_match(gold_rows, pred_rows):
     return True
 
 
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    use_agent = "--agent" in sys.argv
-    set_name = args[0] if args else "questions"
-    suffix = ("" if set_name == "questions" else f"_{set_name}") + ("_agent" if use_agent else "")
-    mode = "agent" if use_agent else "one-shot"
-    questions = json.loads((EVAL_DIR / f"{set_name}.json").read_text())
+def evaluate(questions, mode):
+    """Run every question once. Returns one record per question."""
     results = []
-
     for q in questions:
         _, gold_rows = run_query(q["gold_sql"])
         record = {"id": q["id"], "difficulty": q["difficulty"], "question": q["question"],
                   "generated_sql": "", "status": "", "correct": False, "steps": 0}
         try:
-            if use_agent:
-                sql, steps = agent_generate_sql(q["question"])
-                record["steps"] = len(steps)
-            else:
+            if mode == "one-shot":
                 sql = generate_sql(q["question"])
+            else:
+                sql, steps = agent_generate_sql(q["question"], hybrid=(mode == "hybrid"))
+                record["steps"] = len(steps)
             record["generated_sql"] = sql
             _, pred_rows = run_query(sql)
             record["correct"] = results_match(gold_rows, pred_rows)
@@ -86,45 +82,79 @@ def main():
             record["status"] = f"error: {e}"
 
         mark = "PASS" if record["correct"] else "FAIL"
-        print(f"[{mark}] #{q['id']:>2} ({q['difficulty']}) {q['question']}")
+        print(f"[{mark}] #{q['id']:>3} ({q['difficulty']}) {q['question']}")
         if not record["correct"]:
             print(f"        {record['status']}\n        SQL: {record['generated_sql']}")
         results.append(record)
+    return results
+
+
+def main():
+    argv = sys.argv[1:]
+    runs = 1
+    if "--runs" in argv:
+        i = argv.index("--runs")
+        runs = int(argv[i + 1])
+        del argv[i:i + 2]
+    names = [a for a in argv if not a.startswith("--")]
+    set_name = names[0] if names else "questions"
+    mode = "hybrid" if "--hybrid" in argv else "agent" if "--agent" in argv else "one-shot"
+    suffix = ("" if set_name == "questions" else f"_{set_name}")
+    suffix += "" if mode == "one-shot" else f"_{mode}"
+    suffix += "" if runs == 1 else f"_x{runs}"
+    questions = json.loads((EVAL_DIR / f"{set_name}.json").read_text())
+
+    all_results = []
+    for run in range(1, runs + 1):
+        if runs > 1:
+            print(f"\n=== Run {run}/{runs} ===")
+        for r in evaluate(questions, mode):
+            all_results.append({"run": run, **r})
 
     with open(EVAL_DIR / f"results{suffix}.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=results[0].keys())
+        writer = csv.DictWriter(f, fieldnames=all_results[0].keys())
         writer.writeheader()
-        writer.writerows(results)
+        writer.writerows(all_results)
 
-    total = sum(r["correct"] for r in results)
+    n = len(questions)
+    per_run = [sum(r["correct"] for r in all_results if r["run"] == k) for k in range(1, runs + 1)]
+    mean = sum(per_run) / runs
     lines = [
         f"# Evaluation results ({set_name}, {mode})",
         "",
         f"- Model: `{MODEL}`",
         f"- Mode: {mode}",
         f"- Run: {datetime.now():%Y-%m-%d %H:%M}",
-        f"- **Overall: {total}/{len(results)} ({total / len(results):.0%})**",
-        "",
-        "| Difficulty | Correct |",
-        "|---|---|",
     ]
-    if use_agent:
-        avg_steps = sum(r["steps"] for r in results) / len(results)
-        lines.insert(5, f"- Average tool calls per question: {avg_steps:.1f}")
+    if mode != "one-shot":
+        avg_steps = sum(r["steps"] for r in all_results) / len(all_results)
+        lines.append(f"- Average tool calls per question: {avg_steps:.1f}")
+    if runs > 1:
+        lines.append(f"- Runs: {runs} (scores: {', '.join(str(s) for s in per_run)})")
+        lines.append(f"- **Average: {mean:.1f}/{n} ({mean / n:.0%})**")
+    else:
+        lines.append(f"- **Overall: {per_run[0]}/{n} ({per_run[0] / n:.0%})**")
+    header = "Correct (all runs combined)" if runs > 1 else "Correct"
+    lines += ["", f"| Difficulty | {header} |", "|---|---|"]
     for level in ("easy", "medium", "hard"):
-        subset = [r for r in results if r["difficulty"] == level]
+        subset = [r for r in all_results if r["difficulty"] == level]
         ok = sum(r["correct"] for r in subset)
         lines.append(f"| {level} | {ok}/{len(subset)} |")
-    failures = [r for r in results if not r["correct"]]
-    if failures:
+
+    failed = {}
+    for r in all_results:
+        if not r["correct"]:
+            failed.setdefault(r["id"], [r["question"], 0, r["status"]])[1] += 1
+    if failed:
         lines += ["", "## Failures", ""]
-        for r in failures:
-            lines.append(f"- #{r['id']} {r['question']} ({r['status']})")
+        for qid, (question, count, status) in failed.items():
+            times = f" (failed {count}/{runs} runs)" if runs > 1 else f" ({status})"
+            lines.append(f"- #{qid} {question}{times}")
     (EVAL_DIR / f"RESULTS{suffix}.md").write_text("\n".join(lines) + "\n")
 
-    print(f"\nOverall: {total}/{len(results)} correct. "
-          f"Details in eval/results{suffix}.csv and eval/RESULTS{suffix}.md")
-
+    summary = (f"Average {mean:.1f}/{n} over {runs} runs ({per_run})" if runs > 1
+               else f"Overall: {per_run[0]}/{n} correct")
+    print(f"\n{summary}. Details in eval/results{suffix}.csv and eval/RESULTS{suffix}.md")
 
 if __name__ == "__main__":
     main()

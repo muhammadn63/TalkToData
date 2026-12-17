@@ -166,3 +166,57 @@ def test_agent_loop_with_fake_model(monkeypatch):
     assert [s[0] for s in steps] == ["run_query", "submit_sql"]
     # The tool result was sent back to the model before its second turn
     assert seen_messages[1][-1]["role"] == "tool"
+
+
+def test_schema_map_shows_join_paths():
+    """The hybrid map must include the Customer -> Employee link the agent missed in #24."""
+    m = agent.schema_map()
+    assert "SupportRepId -> Employee.EmployeeId" in m
+    assert "Invoice" in m and "Track" in m
+
+
+def _fake_client(script, seen_kwargs=None):
+    """Fake OpenAI client. Each script item is either a list of (tool, args)
+    tool calls, or a string for a plain-text reply with no tool call."""
+    from types import SimpleNamespace as NS
+
+    def fake_create(**kwargs):
+        if seen_kwargs is not None:
+            seen_kwargs.append(kwargs)
+        item = script.pop(0)
+        if isinstance(item, str):
+            return NS(choices=[NS(message=NS(content=item, tool_calls=None))])
+        tool_calls = [NS(id=f"call_{i}", function=NS(name=n, arguments=json.dumps(a)))
+                      for i, (n, a) in enumerate(item)]
+        return NS(choices=[NS(message=NS(content=None, tool_calls=tool_calls))])
+
+    return NS(chat=NS(completions=NS(create=fake_create)))
+
+
+def test_agent_forces_tool_use(monkeypatch):
+    seen = []
+    client = _fake_client([[("submit_sql", {"sql": "SELECT 1"})]], seen)
+    monkeypatch.setattr(agent, "get_client", lambda: client)
+    agent.agent_generate_sql("anything")
+    assert seen[0]["tool_choice"] == "required"
+
+
+def test_agent_text_reply_falls_back_to_last_good_query(monkeypatch):
+    """Bug from the first hybrid run: the model answered in prose ("There are 347
+    albums") and that sentence was treated as SQL. Now the last query that ran
+    successfully is used, and the prose is never returned."""
+    client = _fake_client([
+        [("run_query", {"sql": "SELECT COUNT(*) FROM Album"})],
+        [("run_query", {"sql": "SELECT nope FROM Album"})],   # fails, must not be kept
+        "There are 347 albums in the database.",
+    ])
+    monkeypatch.setattr(agent, "get_client", lambda: client)
+    sql, _ = agent.agent_generate_sql("How many albums are in the database?")
+    assert sql == "SELECT COUNT(*) FROM Album"
+
+
+def test_agent_text_reply_without_any_query_returns_empty(monkeypatch):
+    client = _fake_client(["There are 347 albums."])
+    monkeypatch.setattr(agent, "get_client", lambda: client)
+    sql, _ = agent.agent_generate_sql("How many albums are in the database?")
+    assert sql == ""
