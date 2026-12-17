@@ -76,7 +76,7 @@ Each version answered both question sets 3 times (`--runs 3`):
 
 **Findings**
 
-- **Scores were identical across all 3 runs for every version**, so the differences come from how each version works, not from luck.
+- **Scores were identical across all 3 runs for every version** (temperature 0), so the results are repeatable. With 40 questions, a one-question gap is small, so the main evidence is the specific failures each version fixed or caused.
 - **Testing queries helps.** One-shot always fails held-out #108 ("which customer has the largest single invoice?"): it lists every customer's largest invoice instead of picking one. Both tool-using versions run their query, see the result and fix it.
 - **Exploring without a map hurts.** The plain agent always fails #24 ("which sales agent generated the most sales?"), joining `Employee.EmployeeId` to `Invoice.CustomerId`. It looks up tables selectively and misses the `Customer.SupportRepId` link to `Employee`.
 - **The hybrid gets both benefits.** The map prevents the wrong join and the tools catch the wrong result shape. It is the most accurate version, and needs fewer tool calls than the plain agent (3.9 vs. 4.9) because it doesn't have to explore.
