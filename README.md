@@ -1,0 +1,88 @@
+# TalkToData
+
+Ask questions about a database in plain English. TalkToData turns the question into SQL with an LLM, runs it safely against the database, and shows the result as a table and an automatic chart.
+
+![TalkToData screenshot](docs/screenshot.png)
+
+**Example:** *"Who are the top 5 customers by total spend?"* produces
+
+```sql
+SELECT c.FirstName, c.LastName, SUM(i.Total) AS TotalSpend
+FROM Customer c JOIN Invoice i ON c.CustomerId = i.CustomerId
+GROUP BY c.CustomerId ORDER BY TotalSpend DESC LIMIT 5
+```
+
+and the results are shown as a table and a bar chart.
+
+## How it works
+
+1. **Schema from the database.** At startup the app reads every table, column and foreign key from the database with `PRAGMA table_info` and `PRAGMA foreign_key_list`, so the model always sees the real schema instead of a hand-written copy.
+2. **SQL generation.** The question and schema go to `gpt-4o-mini` at temperature 0. Any Markdown fences the model adds are stripped before the query runs.
+3. **Safe execution.** The query runs on a read-only connection (see below), and the results are returned as JSON.
+4. **Visualization.** The frontend renders a table and, when the result has a text column and a numeric column, a Chart.js bar chart.
+
+## Security: read-only at the database level
+
+The first version blocked queries containing words like `DROP` or `DELETE`. That approach failed in both directions:
+
+- It **blocked safe questions**: "Show tracks with 'Drop' in the name" produced `LIKE '%Drop%'` and was rejected.
+- It **missed risky commands** that weren't on the list, such as `CREATE`, `ATTACH` and `PRAGMA`.
+
+The current version enforces read-only access in layers:
+
+- The database is opened with SQLite's `mode=ro` URI flag and `PRAGMA query_only = ON`, so **SQLite itself refuses any write**, however the query is phrased (including a `DELETE` hidden inside a `WITH` clause).
+- Only queries that start with `SELECT` or `WITH` are accepted.
+- Only one statement can run per request, and results are capped at 1,000 rows.
+
+These rules are covered by tests in `tests/test_nl2sql.py`.
+
+## Evaluation
+
+`eval/questions.json` contains 30 questions (10 easy, 10 medium, 10 hard), each with a hand-written gold SQL query. `eval/run_eval.py` sends each question through the app's pipeline, runs the generated SQL, and checks whether it returns the same rows as the gold query (execution accuracy). Column names, column order and row order are ignored, and extra columns are allowed.
+
+```bash
+python eval/run_eval.py
+```
+
+Results are written to `eval/RESULTS.md` (summary) and `eval/results.csv` (every question, the generated SQL and the outcome).
+
+## Run it locally
+
+Requires Python 3.10+ and an OpenAI API key.
+
+```bash
+git clone https://github.com/muhammadn63/TalkToData.git
+cd TalkToData
+python3 -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+echo "OPENAI_API_KEY=your-key-here" > .env
+python app.py
+```
+
+Then open http://127.0.0.1:5001. To turn on Flask's debug mode while developing, run `FLASK_DEBUG=1 python app.py`.
+
+Run the offline tests (no API key needed):
+
+```bash
+python -m pytest
+```
+
+## Project structure
+
+```
+app.py              Flask routes
+nl2sql.py           Schema reading, SQL generation, cleaning, validation, read-only execution
+eval/
+  questions.json    30 questions with gold SQL
+  run_eval.py       Execution-accuracy evaluation
+tests/
+  test_nl2sql.py    Guardrail, schema and scoring tests
+templates/          HTML page
+static/             JavaScript (table + Chart.js) and CSS
+chinook.db          Chinook sample database (music store: artists, albums, tracks, customers, invoices)
+```
+
+## Tech stack
+
+Python, Flask, OpenAI API (`gpt-4o-mini`), SQLite, JavaScript, Chart.js

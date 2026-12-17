@@ -45,17 +45,26 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     }
 });
 
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function renderTable(columns, data) {
     const head = document.getElementById('table-head');
     const body = document.getElementById('table-body');
     
-    head.innerHTML = `<tr>${columns.map(c => `<th>${c}</th>`).join('')}</tr>`;
+    head.innerHTML = `<tr>${columns.map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
     
     if (data.length === 0) {
         body.innerHTML = `<tr><td colspan="${columns.length || 1}" style="text-align:center;">No results found.</td></tr>`;
     } else {
         body.innerHTML = data.map(row => 
-            `<tr>${columns.map(c => `<td>${row[c] !== null ? row[c] : ''}</td>`).join('')}</tr>`
+            `<tr>${columns.map(c => `<td>${row[c] !== null ? escapeHtml(row[c]) : ''}</td>`).join('')}</tr>`
         ).join('');
     }
 }
