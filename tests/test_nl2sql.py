@@ -101,3 +101,68 @@ def test_results_match_ignores_order_names_and_extra_columns():
     assert results_match(gold, pred)
     assert not results_match(gold, pred[:1])
     assert not results_match(gold, [{"g": "Rock", "c": 1}, {"g": "Jazz", "c": 130}])
+
+
+# --- Agent tools (offline, no API key needed) ---
+
+import agent  # noqa: E402
+
+
+def test_agent_list_tables():
+    tables = agent.tool_list_tables()["tables"]
+    assert "Invoice" in tables and "Track" in tables
+
+
+def test_agent_describe_table_has_keys():
+    info = agent.tool_describe_table("Invoice")
+    names = [c["name"] for c in info["columns"]]
+    assert "InvoiceId" in names and "Total" in names
+    assert any("Customer" in fk for fk in info["foreign_keys"])
+
+
+def test_agent_sample_values():
+    values = agent.tool_sample_values("Customer", "Country")["values"]
+    assert 0 < len(values) <= 10
+
+
+def test_agent_rejects_unknown_table_and_column():
+    assert "error" in json.loads(agent.call_tool("describe_table", {"table": "Nope"}))
+    assert "error" in json.loads(
+        agent.call_tool("sample_values", {"table": "Customer", "column": "Nope"}))
+
+
+def test_agent_run_query_previews_rows():
+    out = agent.tool_run_query("SELECT TrackId FROM Track")
+    assert out["row_count"] > 10 and len(out["first_rows"]) == 10
+
+
+def test_agent_run_query_stays_read_only():
+    out = json.loads(agent.call_tool("run_query", {"sql": "DELETE FROM Track"}))
+    assert "error" in out
+
+
+def test_agent_loop_with_fake_model(monkeypatch):
+    """Fake model: tests a query, then submits it. Checks the loop wiring without an API key."""
+    from types import SimpleNamespace as NS
+
+    script = [
+        [("run_query", {"sql": "SELECT COUNT(*) AS n FROM Customer"})],
+        [("submit_sql", {"sql": "```sql\nSELECT COUNT(*) AS n FROM Customer;\n```"})],
+    ]
+    seen_messages = []
+
+    def fake_create(**kwargs):
+        seen_messages.append(list(kwargs["messages"]))
+        calls = script.pop(0)
+        tool_calls = [NS(id=f"call_{i}", function=NS(name=n, arguments=json.dumps(a)))
+                      for i, (n, a) in enumerate(calls)]
+        return NS(choices=[NS(message=NS(content=None, tool_calls=tool_calls))])
+
+    fake_client = NS(chat=NS(completions=NS(create=fake_create)))
+    monkeypatch.setattr(agent, "get_client", lambda: fake_client)
+
+    sql, steps = agent.agent_generate_sql("How many customers are there?")
+    assert sql == "SELECT COUNT(*) AS n FROM Customer"
+    assert [s[0] for s in steps] == ["run_query", "submit_sql"]
+    # The tool result was sent back to the model before its second turn
+    assert seen_messages[1][-1]["role"] == "tool"

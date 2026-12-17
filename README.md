@@ -58,6 +58,17 @@ python eval/run_eval.py heldout
 
 Its results are written to `eval/RESULTS_heldout.md`.
 
+## Experiment: one-shot vs. agent
+
+`agent.py` is a second version where the model works step by step with tools (`list_tables`, `describe_table`, `sample_values`, `run_query`, `submit_sql`) instead of writing the SQL in one call. Every query still goes through the same read-only guardrail.
+
+| Version | Main set | Held-out | Total |
+|---|---|---|---|
+| One-shot (full schema in the prompt) | 29/30 | 9/10 | 38/40 |
+| Agent (tools, schema on demand) | 28/30 | 10/10 | 38/40 |
+
+**Finding:** on this 11-table database the agent did not improve accuracy and made several times more API calls per question. It fixed one held-out failure (#108) but introduced a new one (#24), where it joined `Employee.EmployeeId` to `Invoice.CustomerId`, probably because it looked up the schema selectively and missed the `Customer.SupportRepId` foreign key, which the one-shot version always sees. With a schema this small, putting it all in the prompt works as well as letting the model explore. A one-question difference is within run-to-run noise. Run it with `python eval/run_eval.py --agent` (add `heldout` for the held-out set).
+
 ## Run it locally
 
 Requires Python 3.10+ and an OpenAI API key.
