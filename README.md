@@ -58,16 +58,34 @@ python eval/run_eval.py heldout
 
 Its results are written to `eval/RESULTS_heldout.md`.
 
-## Experiment: one-shot vs. agent
+## Experiment: one-shot vs. agent vs. hybrid
 
-`agent.py` is a second version where the model works step by step with tools (`list_tables`, `describe_table`, `sample_values`, `run_query`, `submit_sql`) instead of writing the SQL in one call. Every query still goes through the same read-only guardrail.
+Three ways of turning a question into SQL, all sharing the same read-only guardrail:
 
-| Version | Main set | Held-out | Total |
-|---|---|---|---|
-| One-shot (full schema in the prompt) | 29/30 | 9/10 | 38/40 |
-| Agent (tools, schema on demand) | 28/30 | 10/10 | 38/40 |
+- **One-shot** (`nl2sql.py`): the full schema goes in the prompt and the model writes the SQL in one call.
+- **Agent** (`agent.py`): the model starts with no schema and works step by step with tools: `list_tables`, `describe_table`, `sample_values`, `run_query` (test a query and see the result or error) and `submit_sql`.
+- **Hybrid** (`agent.py`, `hybrid=True`): the agent also gets a short map of every table and its foreign-key links, and uses the tools for column details and testing.
 
-**Finding:** on this 11-table database the agent did not improve accuracy and made several times more API calls per question. It fixed one held-out failure (#108) but introduced a new one (#24), where it joined `Employee.EmployeeId` to `Invoice.CustomerId`, probably because it looked up the schema selectively and missed the `Customer.SupportRepId` foreign key, which the one-shot version always sees. With a schema this small, putting it all in the prompt works as well as letting the model explore. A one-question difference is within run-to-run noise. Run it with `python eval/run_eval.py --agent` (add `heldout` for the held-out set).
+Each version answered both question sets 3 times (`--runs 3`):
+
+| Version | Main set (3 runs) | Held-out (3 runs) | Total | Tool calls per question |
+|---|---|---|---|---|
+| One-shot | 29, 29, 29 | 9, 9, 9 | 38/40 | — (1 API call) |
+| Agent | 28, 28, 28 | 10, 10, 10 | 38/40 | 4.9 |
+| **Hybrid** | **29, 29, 29** | **10, 10, 10** | **39/40** | **3.9** |
+
+**Findings**
+
+- **Scores were identical across all 3 runs for every version**, so the differences come from how each version works, not from luck.
+- **Testing queries helps.** One-shot always fails held-out #108 ("which customer has the largest single invoice?"): it lists every customer's largest invoice instead of picking one. Both tool-using versions run their query, see the result and fix it.
+- **Exploring without a map hurts.** The plain agent always fails #24 ("which sales agent generated the most sales?"), joining `Employee.EmployeeId` to `Invoice.CustomerId`. It looks up tables selectively and misses the `Customer.SupportRepId` link to `Employee`.
+- **The hybrid gets both benefits.** The map prevents the wrong join and the tools catch the wrong result shape. It is the most accurate version, and needs fewer tool calls than the plain agent (3.9 vs. 4.9) because it doesn't have to explore.
+- **The remaining miss (#20) is shared by all three:** they list all 8 employees with a `LEFT JOIN`, including managers with 0 customers, instead of only the 3 sales support agents.
+- **Cost:** the hybrid makes about 4–5 model calls per question vs. 1 for one-shot.
+
+**Bug found along the way:** in the first hybrid run the model sometimes answered in plain English ("There are 347 albums") instead of calling `submit_sql`, and the agent passed that sentence on as SQL. The fix was to force a tool call every turn (`tool_choice="required"`) and, as a safety net, never treat text as SQL: the agent falls back to the last query that ran without an error. Both are covered by tests.
+
+Run it with `python eval/run_eval.py --hybrid` (or `--agent`); add `heldout` for the held-out set and `--runs 3` to repeat.
 
 ## Run it locally
 
@@ -96,12 +114,13 @@ python -m pytest
 ```
 app.py              Flask routes
 nl2sql.py           Schema reading, SQL generation, cleaning, validation, read-only execution
+agent.py            Agent and hybrid versions: tools, table map, agent loop
 eval/
   questions.json    30 questions with gold SQL
   heldout.json      10 held-out questions, never used for tuning
-  run_eval.py       Execution-accuracy evaluation
+  run_eval.py       Execution-accuracy evaluation (one-shot, agent or hybrid; repeated runs)
 tests/
-  test_nl2sql.py    Guardrail, schema and scoring tests
+  test_nl2sql.py    Guardrail, schema, scoring and agent tests (32, no API key needed)
 templates/          HTML page
 static/             JavaScript (table + Chart.js) and CSS
 chinook.db          Chinook sample database (music store: artists, albums, tracks, customers, invoices)
