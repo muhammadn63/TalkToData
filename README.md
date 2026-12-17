@@ -46,10 +46,11 @@ Results are written to `eval/RESULTS.md` (summary) and `eval/results.csv` (every
 
 | Run | Score |
 |---|---|
-| Baseline (`eval/RESULTS_baseline.md`) | 26/30 |
-| After adding prompt rules (`eval/RESULTS.md`) | 28/30 |
+| Baseline (`eval/RESULTS_baseline.md`) | 26/30 (87%) |
+| After adding prompt rules (`eval/RESULTS.md`) | 29/30 (97%) |
+| Held-out set, never used for tuning (`eval/RESULTS_heldout.md`) | 9/10 (90%) |
 
-**Note on the 28/30:** the prompt rules (group by primary key and show names; compute item-level revenue from `InvoiceLine`) were written after analyzing the baseline failures on these same 30 questions, so that score is not an unbiased estimate. To measure that fairly, `eval/heldout.json` has 10 more questions that were written before any model output was seen and were never used for tuning:
+**Note on the 29/30:** the prompt rules (group by primary key and show names; compute item-level revenue from `InvoiceLine`) were written after analyzing the baseline failures on these same 30 questions, so that score is not an unbiased estimate. To measure that fairly, `eval/heldout.json` has 10 more questions that were written separately, before the model was run on them, and were never used for tuning:
 
 ```bash
 python eval/run_eval.py heldout
