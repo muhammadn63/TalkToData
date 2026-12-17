@@ -3,4 +3,4 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-eval/results.csv
+eval/results*.csv

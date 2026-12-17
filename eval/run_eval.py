@@ -4,7 +4,8 @@ For each question, the model's SQL is executed and its result rows are compared
 with the result of a hand-written gold query (execution accuracy).
 
 Usage (from the project folder, with OPENAI_API_KEY in .env):
-    python eval/run_eval.py
+    python eval/run_eval.py            # main 30-question set
+    python eval/run_eval.py heldout    # 10 held-out questions
 """
 import csv
 import json
@@ -54,7 +55,9 @@ def results_match(gold_rows, pred_rows):
 
 
 def main():
-    questions = json.loads((EVAL_DIR / "questions.json").read_text())
+    set_name = sys.argv[1] if len(sys.argv) > 1 else "questions"
+    suffix = "" if set_name == "questions" else f"_{set_name}"
+    questions = json.loads((EVAL_DIR / f"{set_name}.json").read_text())
     results = []
 
     for q in questions:
@@ -78,14 +81,14 @@ def main():
             print(f"        {record['status']}\n        SQL: {record['generated_sql']}")
         results.append(record)
 
-    with open(EVAL_DIR / "results.csv", "w", newline="") as f:
+    with open(EVAL_DIR / f"results{suffix}.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=results[0].keys())
         writer.writeheader()
         writer.writerows(results)
 
     total = sum(r["correct"] for r in results)
     lines = [
-        "# Evaluation results",
+        f"# Evaluation results ({set_name})",
         "",
         f"- Model: `{MODEL}`",
         f"- Run: {datetime.now():%Y-%m-%d %H:%M}",
@@ -103,10 +106,10 @@ def main():
         lines += ["", "## Failures", ""]
         for r in failures:
             lines.append(f"- #{r['id']} {r['question']} ({r['status']})")
-    (EVAL_DIR / "RESULTS.md").write_text("\n".join(lines) + "\n")
+    (EVAL_DIR / f"RESULTS{suffix}.md").write_text("\n".join(lines) + "\n")
 
     print(f"\nOverall: {total}/{len(results)} correct. "
-          f"Details in eval/results.csv and eval/RESULTS.md")
+          f"Details in eval/results{suffix}.csv and eval/RESULTS{suffix}.md")
 
 
 if __name__ == "__main__":

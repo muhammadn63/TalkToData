@@ -1,0 +1,62 @@
+[
+  {
+    "id": 101,
+    "difficulty": "easy",
+    "question": "How many albums are in the database?",
+    "gold_sql": "SELECT COUNT(*) FROM Album"
+  },
+  {
+    "id": 102,
+    "difficulty": "easy",
+    "question": "Which customers are from Canada?",
+    "gold_sql": "SELECT FirstName, LastName FROM Customer WHERE Country = 'Canada'"
+  },
+  {
+    "id": 103,
+    "difficulty": "easy",
+    "question": "What is the shortest track?",
+    "gold_sql": "SELECT Name FROM Track ORDER BY Milliseconds ASC LIMIT 1"
+  },
+  {
+    "id": 104,
+    "difficulty": "medium",
+    "question": "How many tracks does each media type have?",
+    "gold_sql": "SELECT m.Name, COUNT(t.TrackId) FROM MediaType m JOIN Track t ON t.MediaTypeId = m.MediaTypeId GROUP BY m.MediaTypeId"
+  },
+  {
+    "id": 105,
+    "difficulty": "medium",
+    "question": "What is the average invoice total for each year?",
+    "gold_sql": "SELECT strftime('%Y', InvoiceDate) AS yr, ROUND(AVG(Total), 2) FROM Invoice GROUP BY yr"
+  },
+  {
+    "id": 106,
+    "difficulty": "medium",
+    "question": "List the tracks on the album 'Let There Be Rock'.",
+    "gold_sql": "SELECT t.Name FROM Track t JOIN Album a ON a.AlbumId = t.AlbumId WHERE a.Title = 'Let There Be Rock'"
+  },
+  {
+    "id": 107,
+    "difficulty": "medium",
+    "question": "Which cities have more than one customer?",
+    "gold_sql": "SELECT City FROM Customer GROUP BY City HAVING COUNT(*) > 1"
+  },
+  {
+    "id": 108,
+    "difficulty": "hard",
+    "question": "Which customer has the largest single invoice?",
+    "gold_sql": "SELECT c.FirstName, c.LastName FROM Customer c JOIN Invoice i ON i.CustomerId = c.CustomerId ORDER BY i.Total DESC LIMIT 1"
+  },
+  {
+    "id": 109,
+    "difficulty": "hard",
+    "question": "Which 3 albums have earned the most revenue?",
+    "gold_sql": "SELECT a.Title, ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS rev FROM Album a JOIN Track t ON t.AlbumId = a.AlbumId JOIN InvoiceLine il ON il.TrackId = t.TrackId GROUP BY a.AlbumId ORDER BY rev DESC LIMIT 3"
+  },
+  {
+    "id": 110,
+    "difficulty": "hard",
+    "question": "How many artists have no albums?",
+    "gold_sql": "SELECT COUNT(*) FROM Artist WHERE ArtistId NOT IN (SELECT ArtistId FROM Album)"
+  }
+]

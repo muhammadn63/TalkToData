@@ -2,8 +2,6 @@
 
 Ask questions about a database in plain English. TalkToData turns the question into SQL with an LLM, runs it safely against the database, and shows the result as a table and an automatic chart.
 
-![TalkToData screenshot](docs/screenshot.png)
-
 **Example:** *"Who are the top 5 customers by total spend?"* produces
 
 ```sql
@@ -46,6 +44,19 @@ python eval/run_eval.py
 
 Results are written to `eval/RESULTS.md` (summary) and `eval/results.csv` (every question, the generated SQL and the outcome).
 
+| Run | Score |
+|---|---|
+| Baseline (`eval/RESULTS_baseline.md`) | 26/30 |
+| After adding prompt rules (`eval/RESULTS.md`) | 28/30 |
+
+**Note on the 28/30:** the prompt rules (group by primary key and show names; compute item-level revenue from `InvoiceLine`) were written after analyzing the baseline failures on these same 30 questions, so that score is not an unbiased estimate. To measure that fairly, `eval/heldout.json` has 10 more questions that were written before any model output was seen and were never used for tuning:
+
+```bash
+python eval/run_eval.py heldout
+```
+
+Its results are written to `eval/RESULTS_heldout.md`.
+
 ## Run it locally
 
 Requires Python 3.10+ and an OpenAI API key.
@@ -75,6 +86,7 @@ app.py              Flask routes
 nl2sql.py           Schema reading, SQL generation, cleaning, validation, read-only execution
 eval/
   questions.json    30 questions with gold SQL
+  heldout.json      10 held-out questions, never used for tuning
   run_eval.py       Execution-accuracy evaluation
 tests/
   test_nl2sql.py    Guardrail, schema and scoring tests

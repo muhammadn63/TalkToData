@@ -88,7 +88,9 @@ def test_schema_has_all_tables_and_columns():
 def test_all_gold_queries_run():
     questions = json.loads((ROOT / "eval" / "questions.json").read_text())
     assert len(questions) == 30
-    for q in questions:
+    heldout = json.loads((ROOT / "eval" / "heldout.json").read_text())
+    assert len(heldout) == 10
+    for q in questions + heldout:
         run_query(q["gold_sql"])
 
 
