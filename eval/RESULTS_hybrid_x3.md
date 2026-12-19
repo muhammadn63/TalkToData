@@ -2,8 +2,8 @@
 
 - Model: `gpt-4o-mini`
 - Mode: hybrid
-- Run: 2026-12-16 21:49
-- Average tool calls per question: 3.9
+- Run: 2026-12-18 19:55
+- Average tool calls per question: 4.0
 - Runs: 3 (scores: 29, 29, 29)
 - **Average: 29.0/30 (97%)**
 

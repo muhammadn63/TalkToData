@@ -7,7 +7,15 @@ from pathlib import Path
 from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "chinook.db"
+
+
+def _db_path():
+    """Which database to use: set TALKTODATA_DB (e.g. nyc311.db), default Chinook."""
+    path = Path(os.environ.get("TALKTODATA_DB", "chinook.db"))
+    return path if path.is_absolute() else BASE_DIR / path
+
+
+DB_PATH = _db_path()
 MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
 MAX_ROWS = 1000
 
@@ -71,6 +79,30 @@ def get_db_schema(db_path=DB_PATH):
     return schema
 
 
+# Short notes about what columns mean, per database (like a data dictionary).
+# They explain meaning and formats, not specific values, so the model still has
+# to find out how values are actually spelled.
+DB_NOTES = {
+    "chinook": (
+        "- Revenue for tracks, albums, artists or genres is "
+        "SUM(InvoiceLine.UnitPrice * InvoiceLine.Quantity); "
+        "Invoice.Total is the total of a whole invoice."
+    ),
+    "nyc311": (
+        "- Each row in service_requests is one NYC 311 service request.\n"
+        "- created_date and closed_date are text in 'YYYY-MM-DD HH:MM:SS' format; "
+        "use date() and strftime() to work with them.\n"
+        "- hours_to_close is the time from created_date to closed_date in hours. It is "
+        "NULL when the request has no closed date or the dates are inconsistent.\n"
+        "- complaint_type is the main category of the request; descriptor is the detail."
+    ),
+}
+
+
+def db_notes(db_path=DB_PATH):
+    return DB_NOTES.get(Path(db_path).stem, "")
+
+
 def clean_sql(text):
     """Strip ```sql fences and surrounding prose/whitespace the model may add."""
     text = text.strip()
@@ -104,10 +136,11 @@ def generate_sql(question):
         "- When grouping by an entity, GROUP BY its primary key and also SELECT its "
         "readable name (e.g. Playlist.Name, an employee's FirstName and LastName). "
         "Names are not unique, so never group by name alone.\n"
-        "- Revenue for tracks, albums, artists or genres is "
-        "SUM(InvoiceLine.UnitPrice * InvoiceLine.Quantity); "
-        "Invoice.Total is the total of a whole invoice."
+        "- When grouping by a plain value column (a category, a city, a borough), GROUP BY that column only, never by the primary key of the rows being counted."
     )
+    notes = db_notes()
+    if notes:
+        system_prompt += "\n" + notes
     response = get_client().chat.completions.create(
         model=MODEL,
         messages=[

@@ -10,9 +10,13 @@ Usage (from the project folder, with OPENAI_API_KEY in .env):
     python eval/run_eval.py heldout --agent    # held-out set, agent version
     python eval/run_eval.py --hybrid           # agent + table map in the prompt
     python eval/run_eval.py --runs 3           # repeat 3 times and average (any mode)
+    python eval/run_eval.py nyc311             # NYC 311 questions (uses nyc311.db)
+    python eval/run_eval.py nyc311 --gold      # only print the gold answers, no API calls
 """
 import csv
 import json
+import os
+import re
 import sys
 from collections import Counter
 from datetime import datetime
@@ -24,17 +28,30 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from nl2sql import MODEL, UnsafeQueryError, generate_sql, run_query  # noqa: E402
+# Question sets named nyc311... run against the NYC 311 database. This has to be
+# decided before nl2sql is imported, because it reads TALKTODATA_DB at import time.
+_set_arg = next((a for a in sys.argv[1:] if not a.startswith("--") and not a.isdigit()), "")
+if _set_arg.startswith("nyc311"):
+    os.environ.setdefault("TALKTODATA_DB", "nyc311.db")
+
+from nl2sql import DB_PATH, MODEL, UnsafeQueryError, generate_sql, run_query  # noqa: E402
 from agent import agent_generate_sql  # noqa: E402
 
 EVAL_DIR = ROOT / "eval"
 
 
+NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
+
+
 def normalize(value):
-    if isinstance(value, float):
-        return f"{round(value, 2):g}"
+    """Make equal values compare equal: numbers are rounded to 2 decimals, and a
+    number stored as text ('09') matches the same number (9)."""
     if value is None:
         return "NULL"
+    if isinstance(value, str) and NUMBER.match(value.strip()):
+        value = float(value)
+    if isinstance(value, (int, float)):
+        return f"{round(float(value), 2):g}"
     return str(value).strip()
 
 
@@ -63,7 +80,9 @@ def evaluate(questions, mode):
     """Run every question once. Returns one record per question."""
     results = []
     for q in questions:
-        _, gold_rows = run_query(q["gold_sql"])
+        # alt_gold_sql: other answers that are also correct (e.g. a borough
+        # breakdown with or without the 'Unspecified' row).
+        gold_results = [run_query(g)[1] for g in [q["gold_sql"], *q.get("alt_gold_sql", [])]]
         record = {"id": q["id"], "difficulty": q["difficulty"], "question": q["question"],
                   "generated_sql": "", "status": "", "correct": False, "steps": 0}
         try:
@@ -74,7 +93,7 @@ def evaluate(questions, mode):
                 record["steps"] = len(steps)
             record["generated_sql"] = sql
             _, pred_rows = run_query(sql)
-            record["correct"] = results_match(gold_rows, pred_rows)
+            record["correct"] = any(results_match(g, pred_rows) for g in gold_results)
             record["status"] = "ok" if record["correct"] else "wrong result"
         except UnsafeQueryError as e:
             record["status"] = f"blocked: {e}"
@@ -99,10 +118,19 @@ def main():
     names = [a for a in argv if not a.startswith("--")]
     set_name = names[0] if names else "questions"
     mode = "hybrid" if "--hybrid" in argv else "agent" if "--agent" in argv else "one-shot"
+    if not DB_PATH.exists():
+        raise SystemExit(f"Database not found: {DB_PATH}. For NYC 311, build it first: "
+                         'python load_311.py "path/to/311.csv"')
     suffix = ("" if set_name == "questions" else f"_{set_name}")
     suffix += "" if mode == "one-shot" else f"_{mode}"
     suffix += "" if runs == 1 else f"_x{runs}"
     questions = json.loads((EVAL_DIR / f"{set_name}.json").read_text())
+
+    if "--gold" in argv:   # check the gold answers on the real data before spending API calls
+        for q in questions:
+            columns, rows = run_query(q["gold_sql"])
+            print(f"#{q['id']} {q['question']}\n    {len(rows)} row(s): {rows[:5]}")
+        return
 
     all_results = []
     for run in range(1, runs + 1):

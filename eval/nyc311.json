@@ -1,0 +1,107 @@
+[
+  {
+    "id": 301,
+    "difficulty": "easy",
+    "question": "How many service requests are in the data?",
+    "gold_sql": "SELECT COUNT(*) AS requests FROM service_requests"
+  },
+  {
+    "id": 302,
+    "difficulty": "easy",
+    "question": "How many requests came from each borough?",
+    "gold_sql": "SELECT borough, COUNT(*) AS requests FROM service_requests GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, COUNT(*) AS requests FROM service_requests WHERE borough <> 'Unspecified' GROUP BY borough"
+    ]
+  },
+  {
+    "id": 303,
+    "difficulty": "easy",
+    "question": "What are the 10 most common complaint types?",
+    "gold_sql": "SELECT complaint_type, COUNT(*) AS requests FROM service_requests GROUP BY complaint_type ORDER BY requests DESC LIMIT 10"
+  },
+  {
+    "id": 304,
+    "difficulty": "easy",
+    "question": "How many requests were handled by the NYPD?",
+    "gold_sql": "SELECT COUNT(*) AS requests FROM service_requests WHERE agency = 'NYPD'"
+  },
+  {
+    "id": 305,
+    "difficulty": "easy",
+    "question": "How many requests have no closed date?",
+    "gold_sql": "SELECT COUNT(*) AS requests FROM service_requests WHERE closed_date IS NULL"
+  },
+  {
+    "id": 306,
+    "difficulty": "medium",
+    "question": "Which 5 agencies received the most requests?",
+    "gold_sql": "SELECT agency, COUNT(*) AS requests FROM service_requests GROUP BY agency ORDER BY requests DESC LIMIT 5",
+    "alt_gold_sql": [
+      "SELECT agency_name, COUNT(*) AS requests FROM service_requests GROUP BY agency_name ORDER BY requests DESC LIMIT 5"
+    ]
+  },
+  {
+    "id": 307,
+    "difficulty": "medium",
+    "question": "What is the average time to close, in hours, for each borough?",
+    "gold_sql": "SELECT borough, AVG(hours_to_close) AS avg_hours FROM service_requests GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, AVG(hours_to_close) AS avg_hours FROM service_requests WHERE borough <> 'Unspecified' GROUP BY borough"
+    ]
+  },
+  {
+    "id": 308,
+    "difficulty": "medium",
+    "question": "How many noise complaints were there in each borough?",
+    "gold_sql": "SELECT borough, COUNT(*) AS noise_complaints FROM service_requests WHERE complaint_type LIKE 'Noise%' GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, COUNT(*) AS noise_complaints FROM service_requests WHERE complaint_type LIKE 'Noise%' AND borough <> 'Unspecified' GROUP BY borough"
+    ]
+  },
+  {
+    "id": 309,
+    "difficulty": "medium",
+    "question": "Which hour of the day had the most requests?",
+    "gold_sql": "SELECT strftime('%H', created_date) AS hour, COUNT(*) AS requests FROM service_requests GROUP BY hour ORDER BY requests DESC LIMIT 1"
+  },
+  {
+    "id": 310,
+    "difficulty": "medium",
+    "question": "Which date had the most requests?",
+    "gold_sql": "SELECT date(created_date) AS day, COUNT(*) AS requests FROM service_requests GROUP BY day ORDER BY requests DESC LIMIT 1"
+  },
+  {
+    "id": 311,
+    "difficulty": "medium",
+    "question": "What are the 3 most common complaint types in Brooklyn?",
+    "gold_sql": "SELECT complaint_type, COUNT(*) AS requests FROM service_requests WHERE borough = 'BROOKLYN' GROUP BY complaint_type ORDER BY requests DESC LIMIT 3"
+  },
+  {
+    "id": 312,
+    "difficulty": "hard",
+    "question": "Which 5 zip codes had the most illegal parking complaints?",
+    "gold_sql": "SELECT incident_zip, COUNT(*) AS requests FROM service_requests WHERE complaint_type = 'Illegal Parking' AND incident_zip IS NOT NULL GROUP BY incident_zip ORDER BY requests DESC LIMIT 5"
+  },
+  {
+    "id": 313,
+    "difficulty": "hard",
+    "question": "Which agency has the longest average time to close, counting only agencies with at least 1,000 closed requests?",
+    "gold_sql": "SELECT agency, AVG(hours_to_close) AS avg_hours FROM service_requests WHERE hours_to_close IS NOT NULL GROUP BY agency HAVING COUNT(*) >= 1000 ORDER BY avg_hours DESC LIMIT 1"
+  },
+  {
+    "id": 314,
+    "difficulty": "hard",
+    "question": "For each borough, what percentage of requests are noise complaints?",
+    "gold_sql": "SELECT borough, 100.0 * SUM(CASE WHEN complaint_type LIKE 'Noise%' THEN 1 ELSE 0 END) / COUNT(*) AS noise_pct FROM service_requests GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, 100.0 * SUM(CASE WHEN complaint_type LIKE 'Noise%' THEN 1 ELSE 0 END) / COUNT(*) AS noise_pct FROM service_requests WHERE borough <> 'Unspecified' GROUP BY borough"
+    ]
+  },
+  {
+    "id": 315,
+    "difficulty": "hard",
+    "question": "Which complaint type has the most requests that took more than a week to close?",
+    "gold_sql": "SELECT complaint_type, COUNT(*) AS requests FROM service_requests WHERE hours_to_close > 168 GROUP BY complaint_type ORDER BY requests DESC LIMIT 1"
+  }
+]

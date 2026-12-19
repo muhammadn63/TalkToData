@@ -12,7 +12,8 @@ Usage from code:
 import json
 
 from nl2sql import (
-    DB_PATH, MODEL, UnsafeQueryError, clean_sql, connect_readonly, get_client, run_query,
+    DB_PATH, MODEL, UnsafeQueryError, clean_sql, connect_readonly, db_notes, get_client,
+    run_query,
 )
 
 MAX_STEPS = 8          # tool calls allowed before we stop the agent
@@ -87,9 +88,7 @@ SYSTEM_PROMPT = (
     "result looks wrong or empty. When you are confident, call submit_sql.\n"
     "- When grouping by an entity, GROUP BY its primary key and also SELECT its readable "
     "name (e.g. Playlist.Name, an employee's FirstName and LastName).\n"
-    "- Revenue for tracks, albums, artists or genres is "
-    "SUM(InvoiceLine.UnitPrice * InvoiceLine.Quantity); Invoice.Total is the total of a "
-    "whole invoice."
+    "- When grouping by a plain value column (a category, a city, a borough), GROUP BY that column only, never by the primary key of the rows being counted."
 )
 
 
@@ -198,6 +197,9 @@ def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
     so the agent can't miss a join path, and still uses tools for the details.
     """
     system = SYSTEM_PROMPT
+    notes = db_notes()
+    if notes:
+        system += "\n" + notes
     if hybrid:
         system += ("\n\nDatabase map (every table and its foreign-key links; use "
                    "describe_table for columns):\n" + schema_map())
@@ -209,10 +211,14 @@ def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
     last_good_sql = ""   # last query that ran without an error
 
 
-    for _ in range(max_steps):
+    for step in range(max_steps):
+        last_step = step == max_steps - 1
         response = get_client().chat.completions.create(
             model=MODEL, messages=messages, tools=TOOLS, temperature=0,
-            tool_choice="required",  # must call a tool every turn, never reply in prose
+            # Must call a tool every turn, never reply in prose. On the last
+            # allowed step it must submit, so it never runs out with no answer.
+            tool_choice=({"type": "function", "function": {"name": "submit_sql"}}
+                         if last_step else "required"),
         )
         msg = response.choices[0].message
 
@@ -240,7 +246,7 @@ def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
             steps.append((name, args))
 
             if name == "submit_sql":
-                return clean_sql(args.get("sql", "")), steps
+                return clean_sql(args.get("sql", "") or last_good_sql), steps
 
             result = call_tool(name, args)
             if name == "run_query" and "error" not in json.loads(result):

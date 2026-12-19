@@ -66,26 +66,53 @@ Three ways of turning a question into SQL, all sharing the same read-only guardr
 - **Agent** (`agent.py`): the model starts with no schema and works step by step with tools: `list_tables`, `describe_table`, `sample_values`, `run_query` (test a query and see the result or error) and `submit_sql`.
 - **Hybrid** (`agent.py`, `hybrid=True`): the agent also gets a short map of every table and its foreign-key links, and uses the tools for column details and testing.
 
-Each version answered both question sets 3 times (`--runs 3`):
+Each version answered every question set 3 times (`--runs 3`), on two different databases:
 
-| Version | Main set (3 runs) | Held-out (3 runs) | Total | Tool calls per question |
-|---|---|---|---|---|
-| One-shot | 29, 29, 29 | 9, 9, 9 | 38/40 | — (1 API call) |
-| Agent | 28, 28, 28 | 10, 10, 10 | 38/40 | 4.9 |
-| **Hybrid** | **29, 29, 29** | **10, 10, 10** | **39/40** | **3.9** |
+| Version | Chinook main (30) | Chinook held-out (10) | NYC 311 (15) | Total (55) | Tool calls per question |
+|---|---|---|---|---|---|
+| One-shot | 29, 29, 29 | 9, 9, 9 | 13, 13, 13 | 51.0 (93%) | — (1 API call) |
+| Agent | 28, 29, 29 | 10, 10, 10 | 14, 15, 14 | **53.0 (96%)** | 4.8 |
+| Hybrid | 29, 29, 29 | 10, 10, 10 | 14, 13, 15 | **53.0 (96%)** | 4.0 |
+
+Totals are averages over the 3 runs.
 
 **Findings**
 
-- **Scores were identical across all 3 runs for every version** (temperature 0), so the results are repeatable. With 40 questions, a one-question gap is small, so the main evidence is the specific failures each version fixed or caused.
-- **Testing queries helps.** One-shot always fails held-out #108 ("which customer has the largest single invoice?"): it lists every customer's largest invoice instead of picking one. Both tool-using versions run their query, see the result and fix it.
-- **Exploring without a map hurts.** The plain agent always fails #24 ("which sales agent generated the most sales?"), joining `Employee.EmployeeId` to `Invoice.CustomerId`. It looks up tables selectively and misses the `Customer.SupportRepId` link to `Employee`.
-- **The hybrid gets both benefits.** The map prevents the wrong join and the tools catch the wrong result shape. It is the most accurate version, and needs fewer tool calls than the plain agent (3.9 vs. 4.9) because it doesn't have to explore.
-- **The remaining miss (#20) is shared by all three:** they list all 8 employees with a `LEFT JOIN`, including managers with 0 customers, instead of only the 3 sales support agents.
-- **Cost:** the hybrid makes about 4–5 model calls per question vs. 1 for one-shot.
+- **Tools are what help.** Both tool-using versions beat one-shot by 2 questions out of 55, on both databases. Agent and hybrid tie overall (53.0 each). With this many questions, the small differences between them (39.0 vs. 38.7 on Chinook, 14.0 vs. 14.3 on 311) are within run-to-run variation.
+- **The table map saves work, not accuracy.** The hybrid needs about 4.0 tool calls per question vs. 4.8 for the plain agent, because it doesn't have to explore the database first.
+- **Testing queries catches wrong result shapes.** One-shot always fails Chinook held-out #108 ("which customer has the largest single invoice?"): it lists every customer's largest invoice instead of picking one. Both tool-using versions run their query, see the result and fix it.
+- **Looking at real values matters.** On NYC 311, one-shot always writes `complaint_type = 'Noise'`, but the real values are `Noise - Residential`, `Noise - Street/Sidewalk` and so on, so it fails both noise questions every run. The tool-using versions usually check the values first and get them right. They still sometimes guess, which is why they miss #314 in some runs. No hint was added to the prompt for this, so the test is not tuned to the answers.
+- **Agents are less repeatable.** One-shot gave the same score on every run (temperature 0). The agents sometimes took different paths and got different scores (e.g. 14, 13, 15), which is why every version is run 3 times.
+- **The shared miss on Chinook (#20):** all three list all 8 employees with a `LEFT JOIN`, including managers with 0 customers, instead of only the 3 sales support agents.
+- **Cost:** the tool-using versions make about 4–5 model calls per question vs. 1 for one-shot.
 
-**Bug found along the way:** in the first hybrid run the model sometimes answered in plain English ("There are 347 albums") instead of calling `submit_sql`, and the agent passed that sentence on as SQL. The fix was to force a tool call every turn (`tool_choice="required"`) and, as a safety net, never treat text as SQL: the agent falls back to the last query that ran without an error. Both are covered by tests.
+**Bugs found along the way**
 
-Run it with `python eval/run_eval.py --hybrid` (or `--agent`); add `heldout` for the held-out set and `--runs 3` to repeat.
+- **Prose instead of SQL:** in the first hybrid run the model sometimes answered in plain English ("There are 347 albums") instead of calling `submit_sql`, and the agent passed that sentence on as SQL. Fix: force a tool call every turn (`tool_choice="required"`) and never treat text as SQL; fall back to the last query that ran without an error.
+- **A rule that only fit one database:** the prompt rule "group by the entity's primary key" was written so Chinook customers with the same name are not merged. On NYC 311 the model applied it to the request ID (`GROUP BY unique_key, borough`), which made every request its own group. One-shot scored 8/15 until the rule was made general: group by a plain column (borough, complaint type) on its own. After the fix it scored 13/15, and Chinook scores did not drop.
+- **Running out of steps:** the agent once used all 8 allowed tool calls without submitting, so it returned an empty query. Now it must call `submit_sql` on its last allowed step.
+
+**Grading note:** a few NYC 311 questions accept two correct answers (`alt_gold_sql` in `eval/nyc311.json`): borough breakdowns with or without the `Unspecified` row, and agencies listed by code (`NYPD`) or full name. Both versions are written out, so grading is still exact.
+
+Run it with `python eval/run_eval.py --hybrid` (or `--agent`); add `heldout` or `nyc311` for the other question sets and `--runs 3` to repeat.
+
+## Second dataset: NYC 311 service requests
+
+To check that TalkToData is not tuned to one database, it also runs on NYC 311 data
+(one row per service request: complaint type, agency, borough, zip code, created and
+closed times). `load_311.py` streams the NYC Open Data CSV into SQLite, converts dates to
+`YYYY-MM-DD HH:MM:SS`, skips bad rows, ignores duplicate keys, and adds `hours_to_close`
+(left empty when a request is still open or the closed time is before the created time).
+
+```bash
+python load_311.py "path/to/311.csv"            # builds nyc311.db (not committed: too large)
+python eval/run_eval.py nyc311 --gold           # print the gold answers, no API calls
+python eval/run_eval.py nyc311                  # one-shot
+python eval/run_eval.py nyc311 --hybrid         # hybrid agent
+TALKTODATA_DB=nyc311.db python app.py           # web app on the 311 data
+```
+
+`eval/nyc311.json` has 15 questions (5 easy, 6 medium, 4 hard) with gold SQL, written before any model was run on them. The August 2026 file loads 328,400 requests. Results are in the experiment table above.
 
 ## Run it locally
 

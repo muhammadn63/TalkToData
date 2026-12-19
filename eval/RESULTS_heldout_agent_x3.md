@@ -2,8 +2,8 @@
 
 - Model: `gpt-4o-mini`
 - Mode: agent
-- Run: 2026-12-16 21:44
-- Average tool calls per question: 4.6
+- Run: 2026-12-18 19:58
+- Average tool calls per question: 4.7
 - Runs: 3 (scores: 10, 10, 10)
 - **Average: 10.0/10 (100%)**
 

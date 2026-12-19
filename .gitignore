@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 eval/results*.csv
+nyc311.db
+*.db-journal

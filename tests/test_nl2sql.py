@@ -220,3 +220,55 @@ def test_agent_text_reply_without_any_query_returns_empty(monkeypatch):
     monkeypatch.setattr(agent, "get_client", lambda: client)
     sql, _ = agent.agent_generate_sql("How many albums are in the database?")
     assert sql == ""
+
+
+# --- NYC 311 loader and grading (offline) ---
+
+
+
+import load_311  # noqa: E402
+
+FIXTURE_311 = Path(__file__).parent / "fixtures" / "sample_311.csv"
+
+
+def test_load_311_cleans_rows(tmp_path):
+    db = tmp_path / "nyc311.db"
+    stats = load_311.load(FIXTURE_311, db)
+    assert stats["read"] == 6
+    assert stats["loaded"] == 4            # bad key skipped, duplicate key ignored
+    assert stats["duplicate_keys"] == 1
+    assert stats["closed_before_created"] == 1
+
+    conn = sqlite3.connect(db)
+    rows = dict(conn.execute("SELECT unique_key, hours_to_close FROM service_requests"))
+    assert rows[1] == 2.0                  # 9:15 AM -> 11:15 AM
+    assert rows[2] is None                 # not closed
+    assert rows[3] is None                 # closed before created: left empty, never negative
+    assert rows[4] == 192.0                # 8 days
+    created = conn.execute(
+        "SELECT created_date, complaint_type, borough FROM service_requests WHERE unique_key = 2"
+    ).fetchone()
+    assert created == ("2026-08-01 23:30:00", "Illegal Parking", "QUEENS")
+    conn.close()
+
+
+def test_load_311_rerun_does_not_duplicate(tmp_path):
+    db = tmp_path / "nyc311.db"
+    load_311.load(FIXTURE_311, db)
+    stats = load_311.load(FIXTURE_311, db)
+    assert stats["loaded"] == 4
+
+
+def test_nyc311_gold_queries_run(tmp_path, monkeypatch):
+    """Every NYC 311 gold query must be valid SQL against the loaded schema."""
+    db = tmp_path / "nyc311.db"
+    load_311.load(FIXTURE_311, db)
+    questions = json.loads((ROOT / "eval" / "nyc311.json").read_text())
+    assert len(questions) == 15
+    for q in questions:
+        run_query(q["gold_sql"], db)
+
+
+def test_scoring_treats_numeric_text_as_numbers():
+    assert results_match([{"hour": "09", "n": 5}], [{"h": 9, "count": 5}])
+    assert not results_match([{"hour": "09"}], [{"h": 10}])
