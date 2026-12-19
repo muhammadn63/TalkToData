@@ -66,22 +66,24 @@ Three ways of turning a question into SQL, all sharing the same read-only guardr
 - **Agent** (`agent.py`): the model starts with no schema and works step by step with tools: `list_tables`, `describe_table`, `sample_values`, `run_query` (test a query and see the result or error) and `submit_sql`.
 - **Hybrid** (`agent.py`, `hybrid=True`): the agent also gets a short map of every table and its foreign-key links, and uses the tools for column details and testing.
 
-Each version answered every question set 3 times (`--runs 3`), on two different databases:
+Each version answered every question set 3 times (`--runs 3`), on three different databases:
 
-| Version | Chinook main (30) | Chinook held-out (10) | NYC 311 (15) | Total (55) | Tool calls per question |
-|---|---|---|---|---|---|
-| One-shot | 29, 29, 29 | 9, 9, 9 | 13, 13, 13 | 51.0 (93%) | — (1 API call) |
-| Agent | 28, 29, 29 | 10, 10, 10 | 14, 15, 14 | **53.0 (96%)** | 4.8 |
-| Hybrid | 29, 29, 29 | 10, 10, 10 | 14, 13, 15 | **53.0 (96%)** | 4.0 |
+| Version | Chinook main (30) | Chinook held-out (10) | NYC 311 (15) | NYC crashes (15) | Total (70) | Tool calls per question |
+|---|---|---|---|---|---|---|
+| One-shot | 29, 29, 29 | 9, 9, 9 | 13, 13, 13 | 10, 10, 10 | 61.0 (87%) | — (1 API call) |
+| Agent | 28, 29, 29 | 10, 10, 10 | 14, 15, 14 | 14, 14, 14 | **67.0 (96%)** | 4.9 |
+| Hybrid | 29, 29, 29 | 10, 10, 10 | 14, 13, 15 | 14, 14, 14 | **67.0 (96%)** | 4.2 |
 
 Totals are averages over the 3 runs.
 
 **Findings**
 
-- **Tools are what help.** Both tool-using versions beat one-shot by 2 questions out of 55, on both databases. Agent and hybrid tie overall (53.0 each). With this many questions, the small differences between them (39.0 vs. 38.7 on Chinook, 14.0 vs. 14.3 on 311) are within run-to-run variation.
-- **The table map saves work, not accuracy.** The hybrid needs about 4.0 tool calls per question vs. 4.8 for the plain agent, because it doesn't have to explore the database first.
+- **Tools are what help.** Both tool-using versions beat one-shot on every database, and the gap grows with messier data: 1 question on Chinook, about 1 on NYC 311, and 4 on NYC crashes. Agent and hybrid tie overall (67.0 each); the small differences between them are within run-to-run variation.
+- **The table map saves work on clean schemas, not accuracy.** On Chinook and 311 the hybrid needed about 4.0 tool calls per question vs. 4.8 for the plain agent. On the crash data the two used about the same (5.0 vs. 4.9).
+- **One-shot fails on real-world values it cannot see.** On the crash data it wrote `borough = 'Queens'` (the data says `QUEENS`), listed NULL as a "vehicle type" and as the top ZIP code, and on 311 it guessed `complaint_type = 'Noise'` (real values are `Noise - Residential` and so on). The tool-using versions look at the data or test their query first and avoid these.
 - **Testing queries catches wrong result shapes.** One-shot always fails Chinook held-out #108 ("which customer has the largest single invoice?"): it lists every customer's largest invoice instead of picking one. Both tool-using versions run their query, see the result and fix it.
-- **Looking at real values matters.** On NYC 311, one-shot always writes `complaint_type = 'Noise'`, but the real values are `Noise - Residential`, `Noise - Street/Sidewalk` and so on, so it fails both noise questions every run. The tool-using versions usually check the values first and get them right. They still sometimes guess, which is why they miss #314 in some runs. No hint was added to the prompt for this, so the test is not tuned to the answers.
+- **Tool-using versions still sometimes guess.** They miss NYC 311 #314 in some runs by writing `'Noise'` without checking. No hint was added to the prompt for this, so the test is not tuned to the answers.
+- **A miss shared by all three (crashes #414, "how many crashes involved more than one vehicle?"):** they group by crash and count inside each group, returning thousands of rows of `1` instead of one total. The agents run this query and see the result but do not notice it is the wrong shape.
 - **Agents are less repeatable.** One-shot gave the same score on every run (temperature 0). The agents sometimes took different paths and got different scores (e.g. 14, 13, 15), which is why every version is run 3 times.
 - **The shared miss on Chinook (#20):** all three list all 8 employees with a `LEFT JOIN`, including managers with 0 customers, instead of only the 3 sales support agents.
 - **Cost:** the tool-using versions make about 4–5 model calls per question vs. 1 for one-shot.
@@ -113,6 +115,27 @@ TALKTODATA_DB=nyc311.db python app.py           # web app on the 311 data
 ```
 
 `eval/nyc311.json` has 15 questions (5 easy, 6 medium, 4 hard) with gold SQL, written before any model was run on them. The August 2026 file loads 328,400 requests. Results are in the experiment table above.
+
+## Third dataset: NYC motor vehicle crashes
+
+NYPD's police-reported crashes for 2025 (NYC Open Data, "Motor Vehicle Collisions -
+Crashes"). `load_crashes.py` splits the wide CSV (up to 5 vehicles per row in separate
+columns) into two tables, `crashes` (one row per crash: date, time, place, injuries,
+deaths) and `vehicles` (one row per vehicle: type and contributing factor), so questions
+about vehicles or factors need a join. It reformats dates and times, turns blank boroughs
+and ZIP codes into NULL, and drops (0, 0) locations.
+
+```bash
+python load_crashes.py "path/to/crashes.csv"    # builds nyc_crashes.db (not committed)
+python eval/run_eval.py crashes --gold          # print the gold answers, no API calls
+python eval/run_eval.py crashes --hybrid --runs 3
+```
+
+`eval/crashes.json` has 15 questions (5 easy, 5 medium, 5 hard) with gold SQL, written
+before any model was run on them. The 2025 file loads 85,559 crashes and 159,747 vehicles.
+While checking the gold answers, two questions were corrected before any model run:
+"Does Not Apply" is a placeholder like "Unspecified", not a cause, so both are excluded.
+Results are in the experiment table above.
 
 ## Run it locally
 

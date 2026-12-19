@@ -1,0 +1,101 @@
+[
+  {
+    "id": 401,
+    "difficulty": "easy",
+    "question": "How many crashes are in the data?",
+    "gold_sql": "SELECT COUNT(*) FROM crashes"
+  },
+  {
+    "id": 402,
+    "difficulty": "easy",
+    "question": "How many crashes happened in each borough?",
+    "gold_sql": "SELECT borough, COUNT(*) FROM crashes GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, COUNT(*) FROM crashes WHERE borough IS NOT NULL GROUP BY borough"
+    ]
+  },
+  {
+    "id": 403,
+    "difficulty": "easy",
+    "question": "How many people were killed in crashes in total?",
+    "gold_sql": "SELECT SUM(persons_killed) FROM crashes"
+  },
+  {
+    "id": 404,
+    "difficulty": "easy",
+    "question": "How many crashes injured at least one cyclist?",
+    "gold_sql": "SELECT COUNT(*) FROM crashes WHERE cyclists_injured > 0"
+  },
+  {
+    "id": 405,
+    "difficulty": "easy",
+    "question": "How many crashes happened in Queens?",
+    "gold_sql": "SELECT COUNT(*) FROM crashes WHERE borough = 'QUEENS'"
+  },
+  {
+    "id": 406,
+    "difficulty": "medium",
+    "question": "Which month had the most crashes?",
+    "gold_sql": "SELECT strftime('%m', crash_date) AS month FROM crashes GROUP BY month ORDER BY COUNT(*) DESC LIMIT 1",
+    "alt_gold_sql": [
+      "SELECT strftime('%Y-%m', crash_date) AS month FROM crashes GROUP BY month ORDER BY COUNT(*) DESC LIMIT 1"
+    ]
+  },
+  {
+    "id": 407,
+    "difficulty": "medium",
+    "question": "Which hour of the day had the most crashes?",
+    "gold_sql": "SELECT strftime('%H', crash_time) AS hour FROM crashes GROUP BY hour ORDER BY COUNT(*) DESC LIMIT 1"
+  },
+  {
+    "id": 408,
+    "difficulty": "medium",
+    "question": "How many pedestrians were injured in each borough?",
+    "gold_sql": "SELECT borough, SUM(pedestrians_injured) FROM crashes GROUP BY borough",
+    "alt_gold_sql": [
+      "SELECT borough, SUM(pedestrians_injured) FROM crashes WHERE borough IS NOT NULL GROUP BY borough"
+    ]
+  },
+  {
+    "id": 409,
+    "difficulty": "medium",
+    "question": "What are the 5 most common vehicle types involved in crashes?",
+    "gold_sql": "SELECT vehicle_type FROM vehicles WHERE vehicle_type IS NOT NULL GROUP BY vehicle_type ORDER BY COUNT(*) DESC LIMIT 5"
+  },
+  {
+    "id": 410,
+    "difficulty": "medium",
+    "question": "What percentage of crashes injured at least one person?",
+    "gold_sql": "SELECT 100.0 * SUM(CASE WHEN persons_injured > 0 THEN 1 ELSE 0 END) / COUNT(*) FROM crashes"
+  },
+  {
+    "id": 411,
+    "difficulty": "hard",
+    "question": "What are the 5 most common contributing factors across all vehicles, not counting 'Unspecified' or 'Does Not Apply'?",
+    "gold_sql": "SELECT contributing_factor FROM vehicles WHERE contributing_factor IS NOT NULL AND contributing_factor NOT IN ('Unspecified', 'Does Not Apply') GROUP BY contributing_factor ORDER BY COUNT(*) DESC LIMIT 5"
+  },
+  {
+    "id": 412,
+    "difficulty": "hard",
+    "question": "Which contributing factor, not counting 'Unspecified' or 'Does Not Apply', appears in the most crashes where someone was killed?",
+    "gold_sql": "SELECT v.contributing_factor FROM vehicles v JOIN crashes c ON c.collision_id = v.collision_id WHERE c.persons_killed > 0 AND v.contributing_factor IS NOT NULL AND v.contributing_factor NOT IN ('Unspecified', 'Does Not Apply') GROUP BY v.contributing_factor ORDER BY COUNT(DISTINCT c.collision_id) DESC LIMIT 1"
+  },
+  {
+    "id": 413,
+    "difficulty": "hard",
+    "question": "Which borough has the highest percentage of crashes that injured at least one person?",
+    "gold_sql": "SELECT borough FROM crashes WHERE borough IS NOT NULL GROUP BY borough ORDER BY 1.0 * SUM(CASE WHEN persons_injured > 0 THEN 1 ELSE 0 END) / COUNT(*) DESC LIMIT 1"
+  },
+  {
+    "id": 414,
+    "difficulty": "hard",
+    "question": "How many crashes involved more than one vehicle?",
+    "gold_sql": "SELECT COUNT(*) FROM (SELECT collision_id FROM vehicles GROUP BY collision_id HAVING COUNT(*) > 1)"
+  },
+  {
+    "id": 415,
+    "difficulty": "hard",
+    "question": "Which ZIP code had the most crashes where a pedestrian was injured or killed?",
+    "gold_sql": "SELECT zip_code FROM crashes WHERE zip_code IS NOT NULL AND (pedestrians_injured > 0 OR pedestrians_killed > 0) GROUP BY zip_code ORDER BY COUNT(*) DESC LIMIT 1"
+  }
+]

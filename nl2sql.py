@@ -96,6 +96,16 @@ DB_NOTES = {
         "NULL when the request has no closed date or the dates are inconsistent.\n"
         "- complaint_type is the main category of the request; descriptor is the detail."
     ),
+    "nyc_crashes": (
+        "- Each row in crashes is one police-reported NYC motor vehicle crash.\n"
+        "- crash_date is text in 'YYYY-MM-DD' format and crash_time is text in 'HH:MM' "
+        "(24-hour) format; use date(), time() and strftime() to work with them.\n"
+        "- The persons_* columns are totals; pedestrians, cyclists and motorists are "
+        "the breakdown of who was injured or killed.\n"
+        "- vehicles has one row per vehicle in a crash (vehicle_number 1 to 5), with "
+        "that vehicle's type and contributing factor. borough and zip_code are NULL "
+        "when not recorded."
+    ),
 }
 
 

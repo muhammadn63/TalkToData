@@ -12,6 +12,7 @@ Usage (from the project folder, with OPENAI_API_KEY in .env):
     python eval/run_eval.py --runs 3           # repeat 3 times and average (any mode)
     python eval/run_eval.py nyc311             # NYC 311 questions (uses nyc311.db)
     python eval/run_eval.py nyc311 --gold      # only print the gold answers, no API calls
+    python eval/run_eval.py crashes            # NYC crash questions (uses nyc_crashes.db)
 """
 import csv
 import json
@@ -28,11 +29,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-# Question sets named nyc311... run against the NYC 311 database. This has to be
-# decided before nl2sql is imported, because it reads TALKTODATA_DB at import time.
+# Some question sets run against their own database. This has to be decided
+# before nl2sql is imported, because it reads TALKTODATA_DB at import time.
+SET_DATABASES = {"nyc311": "nyc311.db", "crashes": "nyc_crashes.db"}
 _set_arg = next((a for a in sys.argv[1:] if not a.startswith("--") and not a.isdigit()), "")
-if _set_arg.startswith("nyc311"):
-    os.environ.setdefault("TALKTODATA_DB", "nyc311.db")
+for _prefix, _db in SET_DATABASES.items():
+    if _set_arg.startswith(_prefix):
+        os.environ.setdefault("TALKTODATA_DB", _db)
 
 from nl2sql import DB_PATH, MODEL, UnsafeQueryError, generate_sql, run_query  # noqa: E402
 from agent import agent_generate_sql  # noqa: E402
@@ -119,8 +122,8 @@ def main():
     set_name = names[0] if names else "questions"
     mode = "hybrid" if "--hybrid" in argv else "agent" if "--agent" in argv else "one-shot"
     if not DB_PATH.exists():
-        raise SystemExit(f"Database not found: {DB_PATH}. For NYC 311, build it first: "
-                         'python load_311.py "path/to/311.csv"')
+        raise SystemExit(f"Database not found: {DB_PATH}. Build it first with "
+                         "load_311.py (NYC 311) or load_crashes.py (NYC crashes).")
     suffix = ("" if set_name == "questions" else f"_{set_name}")
     suffix += "" if mode == "one-shot" else f"_{mode}"
     suffix += "" if runs == 1 else f"_x{runs}"

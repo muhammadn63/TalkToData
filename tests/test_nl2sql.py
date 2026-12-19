@@ -272,3 +272,45 @@ def test_nyc311_gold_queries_run(tmp_path, monkeypatch):
 def test_scoring_treats_numeric_text_as_numbers():
     assert results_match([{"hour": "09", "n": 5}], [{"h": 9, "count": 5}])
     assert not results_match([{"hour": "09"}], [{"h": 10}])
+
+
+# --- NYC crashes loader (offline) ---
+
+import load_crashes  # noqa: E402
+
+FIXTURE_CRASHES = Path(__file__).parent / "fixtures" / "sample_crashes.csv"
+
+
+def test_load_crashes_cleans_rows(tmp_path):
+    db = tmp_path / "nyc_crashes.db"
+    stats = load_crashes.load(FIXTURE_CRASHES, db)
+    assert stats["read"] == 6
+    assert stats["loaded"] == 3            # no-id and bad-date rows skipped, duplicate ignored
+    assert stats["duplicate_keys"] == 1
+    assert stats["skipped_bad_row"] == 2
+    assert stats["vehicles"] == 5          # 2 + 1 + 2
+
+    conn = sqlite3.connect(db)
+    crash = conn.execute(
+        "SELECT crash_date, crash_time, borough, zip_code, latitude, longitude, persons_killed "
+        "FROM crashes WHERE collision_id = 'b2'").fetchone()
+    # date reformatted, time zero-padded, blank borough/ZIP -> NULL, (0, 0) location -> NULL
+    assert crash == ("2025-01-05", "09:05", None, None, None, None, 1)
+    street = conn.execute(
+        "SELECT on_street FROM crashes WHERE collision_id = 'a1'").fetchone()[0]
+    assert street == "ROCKAWAY PKWY"       # trailing spaces removed
+    vehicles = conn.execute(
+        "SELECT vehicle_number, vehicle_type, contributing_factor FROM vehicles "
+        "WHERE collision_id = 'b2'").fetchall()
+    assert vehicles == [(1, "Sedan", "Unsafe Speed")]
+    conn.close()
+
+
+def test_crashes_gold_queries_run(tmp_path):
+    db = tmp_path / "nyc_crashes.db"
+    load_crashes.load(FIXTURE_CRASHES, db)
+    questions = json.loads((ROOT / "eval" / "crashes.json").read_text())
+    assert len(questions) == 15
+    for q in questions:
+        for sql in [q["gold_sql"], *q.get("alt_gold_sql", [])]:
+            run_query(sql, db)

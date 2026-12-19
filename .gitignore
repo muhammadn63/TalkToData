@@ -6,3 +6,4 @@ __pycache__/
 eval/results*.csv
 nyc311.db
 *.db-journal
+nyc_crashes.db
