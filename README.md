@@ -154,11 +154,7 @@ echo "OPENAI_API_KEY=your-key-here" > .env
 python app.py
 ```
 
-Then open http://127.0.0.1:5001. The database menu lists every database that exists locally (`chinook.db` always; `nyc311.db` and `nyc_crashes.db` after running their loaders). To turn on Flask's debug mode while developing, run `FLASK_DEBUG=1 python app.py`.
-
-### Deploying the demo
-
-The demo runs on [Render](https://render.com) from `render.yaml`. GitHub rejects files over 100 MB, so `make_demo_dbs.py` builds slimmer copies of the NYC databases in `demo_data/` (same rows, fewer text columns), and those are committed. Each question costs a few model calls, so the app limits each visitor to 15 questions an hour and the whole demo to 300 a day (`DEMO_PER_VISITOR_PER_HOUR`, `DEMO_PER_DAY_TOTAL`), and a monthly budget is set on the OpenAI account.
+Then open http://127.0.0.1:5001. The database menu lists every database it finds: `chinook.db`, plus the NYC 311 and crash databases. The repo includes slim copies of those in `demo_data/` (built by `make_demo_dbs.py`, since GitHub rejects files over 100 MB), so they work right after cloning; if you build the full versions with `load_311.py` and `load_crashes.py`, the app uses those instead. To turn on Flask's debug mode while developing, run `FLASK_DEBUG=1 python app.py`.
 
 Run the offline tests (no API key needed):
 
@@ -169,11 +165,10 @@ python -m pytest
 ## Project structure
 
 ```
-app.py              Flask routes, database menu, demo limits
+app.py              Flask routes, database menu, question limits
 load_311.py         NYC 311 CSV -> nyc311.db
 load_crashes.py     NYC crashes CSV -> nyc_crashes.db (crashes + vehicles tables)
-make_demo_dbs.py    Slim copies of the NYC databases for the online demo (demo_data/)
-render.yaml         Render deployment settings
+make_demo_dbs.py    Slim copies of the NYC databases, small enough for GitHub (demo_data/)
 nl2sql.py           Schema reading, SQL generation, cleaning, validation, read-only execution
 agent.py            Agent and hybrid versions: tools, table map, agent loop
 eval/

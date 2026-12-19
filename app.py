@@ -18,7 +18,7 @@ app = Flask(__name__)
 
 # Databases the app can answer questions about. For each one the first file that
 # exists is used: the full local database, or the slimmer copy in demo_data/
-# (built by make_demo_dbs.py) that the online demo ships with.
+# (built by make_demo_dbs.py) that is included in the repo.
 DATABASES = {
     "nyc_crashes": {
         "label": "NYC motor vehicle crashes (NYPD, 2025)",
@@ -66,9 +66,9 @@ def available_databases():
 
 AVAILABLE = available_databases()
 
-# --- Limits for the public demo ---------------------------------------------
-# Each question costs a few model calls, so a visitor can't run up the API bill.
-# Kept in memory: fine for a single small server.
+# --- Question limits -----------------------------------------------------------
+# Each question costs a few model calls, so the number of questions is capped to
+# keep the API bill predictable. Kept in memory: fine for a single small server.
 MAX_QUESTION_CHARS = 300
 MAX_ROWS_RETURNED = 200
 PER_VISITOR_PER_HOUR = int(os.environ.get("DEMO_PER_VISITOR_PER_HOUR", "15"))

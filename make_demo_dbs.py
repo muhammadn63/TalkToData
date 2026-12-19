@@ -1,7 +1,7 @@
-"""Build small copies of the NYC databases for the online demo.
+"""Build small copies of the NYC databases so they can be included in the repo.
 
-GitHub refuses files over 100 MB, and the hosting service builds from GitHub, so
-the demo uses slimmer copies saved in demo_data/:
+GitHub refuses files over 100 MB, so the repo ships slimmer copies in demo_data/,
+and the app works with the NYC data right after cloning:
 - nyc311.db: same rows, but long free-text and rarely used columns are dropped
   (resolution text, addresses, full agency names, ...).
 - nyc_crashes.db: copied as is (it is already small).
