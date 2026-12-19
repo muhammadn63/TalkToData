@@ -189,7 +189,7 @@ def call_tool(name, args, db_path=DB_PATH):
 
 # --- Agent loop --------------------------------------------------------------
 
-def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
+def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False, db_path=DB_PATH):
     """Let the model use the tools, then return (final_sql, steps).
 
     steps is a list of (tool_name, arguments) so you can see what the agent did.
@@ -197,12 +197,12 @@ def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
     so the agent can't miss a join path, and still uses tools for the details.
     """
     system = SYSTEM_PROMPT
-    notes = db_notes()
+    notes = db_notes(db_path)
     if notes:
         system += "\n" + notes
     if hybrid:
         system += ("\n\nDatabase map (every table and its foreign-key links; use "
-                   "describe_table for columns):\n" + schema_map())
+                   "describe_table for columns):\n" + schema_map(db_path))
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": question},
@@ -248,7 +248,7 @@ def agent_generate_sql(question, max_steps=MAX_STEPS, hybrid=False):
             if name == "submit_sql":
                 return clean_sql(args.get("sql", "") or last_good_sql), steps
 
-            result = call_tool(name, args)
+            result = call_tool(name, args, db_path)
             if name == "run_query" and "error" not in json.loads(result):
                 last_good_sql = args.get("sql", "")
             messages.append({

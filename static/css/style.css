@@ -71,58 +71,36 @@ td { padding: 12px; border-bottom: 1px solid #222; }
 .hidden { display: none; }
 .error { color: #ff4444; background: rgba(255, 68, 68, 0.1); padding: 15px; border-radius: 8px; margin-bottom: 20px; }
 
-### Step 10: Create the Logic (`static/js/app.js`)
-Inside your `static/js` folder, create `app.js` to handle the API connection:
-
-```javascript
-document.getElementById('submit-btn').addEventListener('click', async () => {
-    const input = document.getElementById('query-input');
-    const question = input.value.trim();
-    
-    if (!question) return;
-
-    // UI Updates
-    document.getElementById('loading').classList.remove('hidden');
-    document.getElementById('results-section').classList.add('hidden');
-    document.getElementById('error-container').classList.add('hidden');
-
-    try {
-        const response = await fetch('/generate-and-run', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question })
-        });
-
-        const result = await response.json();
-
-        if (result.error) {
-            throw new Error(result.error);
-        }
-
-        // Display SQL
-        document.getElementById('sql-output').textContent = result.sql;
-
-        // Render Table
-        renderTable(result.columns, result.data);
-
-        document.getElementById('results-section').classList.remove('hidden');
-    } catch (err) {
-        const errDiv = document.getElementById('error-container');
-        errDiv.textContent = err.message;
-        errDiv.classList.remove('hidden');
-    } finally {
-        document.getElementById('loading').classList.add('hidden');
-    }
-});
-
-function renderTable(columns, data) {
-    const head = document.getElementById('table-head');
-    const body = document.getElementById('table-body');
-    
-    head.innerHTML = `<tr>${columns.map(c => `<th>${c}</th>`).join('')}</tr>`;
-    body.innerHTML = data.map(row => 
-        `<tr>${columns.map(c => `<td>${row[c]}</td>`).join('')}</tr>`
-    ).join('');
+header p { color: var(--muted); line-height: 1.5; }
+.db-section { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.db-section label { color: var(--muted); font-weight: 600; }
+select {
+    flex-grow: 1;
+    background: var(--card);
+    border: 1px solid #333;
+    padding: 12px 16px;
+    border-radius: 8px;
+    color: white;
+    font-size: 1rem;
 }
-
-Once you save these, restart your `app.py` and refresh your browser. You can now literally **TalkToData**! How does it feel to see your first generated SQL?
+.input-section { margin-bottom: 16px; }
+button:disabled { opacity: 0.5; cursor: wait; }
+.examples { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 40px; }
+.examples-label { color: var(--muted); padding-top: 8px; }
+#examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid #333;
+    padding: 8px 14px;
+    font-weight: 400;
+    font-size: 0.9rem;
+    text-align: left;
+}
+.chip:hover { border-color: var(--primary); color: var(--primary); }
+#loading { color: var(--muted); margin-bottom: 20px; }
+.muted { color: #9aa79c; font-size: 0.9rem; }
+.error { white-space: pre-wrap; }
+.table-responsive { overflow-x: auto; }
+footer { color: #777; font-size: 0.85rem; text-align: center; margin-top: 40px; line-height: 1.6; }
+footer a { color: var(--primary); }

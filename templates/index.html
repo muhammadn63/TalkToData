@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TalkToData - NL2SQL Tool</title>
+    <title>TalkToData: ask a database in plain English</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -11,42 +11,66 @@
     <div class="container">
         <header>
             <h1>📊 TalkToData</h1>
-            <p>Type a question in plain English to query your database.</p>
+            <p>Ask a question in plain English. An AI agent explores the database, writes SQL,
+               tests it, and shows you the answer. The database is read-only.</p>
         </header>
 
         <main>
-            <section class="input-section">
-                <input type="text" id="query-input" placeholder="e.g., What is our highest priced product?">
-                <button id="submit-btn">Run Query</button>
+            <section class="db-section">
+                <label for="db-select">Database</label>
+                <select id="db-select">
+                    {% for db in databases %}
+                    <option value="{{ db.key }}">{{ db.label }}</option>
+                    {% endfor %}
+                </select>
             </section>
 
-            <div id="loading" class="hidden">Thinking and querying database...</div>
+            <section class="input-section">
+                <input type="text" id="query-input" maxlength="300"
+                       placeholder="e.g., Which borough had the most crashes?">
+                <button id="submit-btn">Ask</button>
+            </section>
+
+            <section class="examples">
+                <span class="examples-label">Try:</span>
+                <div id="examples"></div>
+            </section>
+
+            <div id="loading" class="hidden">Exploring the database and testing a query… (about 5–15 seconds)</div>
 
             <div id="error-container" class="error hidden"></div>
 
             <section id="results-section" class="hidden">
                 <div class="card">
-                    <h3>🤖 Generated SQL Statement</h3>
-                    <pre><code id="sql-output"></code></pre>
-                </div>
-
-                <div class="card">
-                    <h3>📋 Database Results</h3>
+                    <h3>📋 Answer</h3>
+                    <p id="row-note" class="muted"></p>
                     <div class="table-responsive">
                         <table id="data-table">
                             <thead id="table-head"></thead>
                             <tbody id="table-body"></tbody>
                         </table>
                     </div>
-                    
                     <div id="chart-wrapper" class="hidden" style="margin-top: 30px; position: relative; height:300px; width:100%">
                         <canvas id="myChart"></canvas>
                     </div>
                 </div>
+
+                <div class="card">
+                    <h3>🤖 SQL the agent wrote</h3>
+                    <pre><code id="sql-output"></code></pre>
+                    <p id="steps-note" class="muted"></p>
+                </div>
             </section>
         </main>
+
+        <footer>
+            AI answers can be wrong: check the SQL. In testing on 70 questions across these 3 databases,
+            this agent was correct about 96% of the time.
+            <a href="https://github.com/muhammadn63/TalkToData" target="_blank" rel="noopener">Code and evaluation on GitHub</a>
+        </footer>
     </div>
 
-    <script src="/static/js/app.js"></script>
+    <script>window.DATABASES = {{ databases | tojson }};</script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

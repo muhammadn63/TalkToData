@@ -1,13 +1,34 @@
-// Keep track of our chart instance so we can destroy/clear it on new runs
+// Keep track of the chart so it can be cleared on each new question
 let currentChart = null;
 
-document.getElementById('submit-btn').addEventListener('click', async () => {
-    const input = document.getElementById('query-input');
-    const question = input.value.trim();
-    
-    if (!question) return;
+const input = document.getElementById('query-input');
+const dbSelect = document.getElementById('db-select');
+const submitBtn = document.getElementById('submit-btn');
 
-    // UI Reset
+function showExamples() {
+    const db = (window.DATABASES || []).find(d => d.key === dbSelect.value);
+    const box = document.getElementById('examples');
+    box.innerHTML = '';
+    (db ? db.examples : []).forEach(text => {
+        const chip = document.createElement('button');
+        chip.className = 'chip';
+        chip.textContent = text;
+        chip.addEventListener('click', () => { input.value = text; ask(); });
+        box.appendChild(chip);
+    });
+}
+
+dbSelect.addEventListener('change', showExamples);
+submitBtn.addEventListener('click', ask);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+showExamples();
+
+async function ask() {
+    const question = input.value.trim();
+    if (!question || submitBtn.disabled) return;
+
+    // Reset the page
+    submitBtn.disabled = true;
     document.getElementById('loading').classList.remove('hidden');
     document.getElementById('results-section').classList.add('hidden');
     document.getElementById('error-container').classList.add('hidden');
@@ -17,33 +38,35 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
         const response = await fetch('/generate-and-run', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question })
+            body: JSON.stringify({ question, database: dbSelect.value })
         });
-
         const result = await response.json();
-
         if (result.error) {
-            throw new Error(result.error);
+            throw new Error(result.error + (result.sql ? `\n\nSQL: ${result.sql}` : ''));
         }
 
-        // 1. Display SQL text
         document.getElementById('sql-output').textContent = result.sql;
+        const steps = result.steps || [];
+        document.getElementById('steps-note').textContent = steps.length
+            ? `Agent steps (${steps.length}): ${steps.join(' → ')}`
+            : '';
+        const shown = result.data.length;
+        document.getElementById('row-note').textContent = result.total_rows > shown
+            ? `Showing the first ${shown} of ${result.total_rows} rows.`
+            : `${result.total_rows} row${result.total_rows === 1 ? '' : 's'}.`;
 
-        // 2. Build out raw HTML Data Table
         renderTable(result.columns, result.data);
-
-        // 3. Attempt to generate a Chart automatically from data
-        renderChart(result.columns, result.data);
-
         document.getElementById('results-section').classList.remove('hidden');
+        renderChart(result.columns, result.data);
     } catch (err) {
         const errDiv = document.getElementById('error-container');
         errDiv.textContent = err.message;
         errDiv.classList.remove('hidden');
     } finally {
         document.getElementById('loading').classList.add('hidden');
+        submitBtn.disabled = false;
     }
-});
+}
 
 function escapeHtml(value) {
     return String(value)
@@ -54,52 +77,44 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+function formatCell(value) {
+    if (value === null || value === undefined) return '<span class="muted">(blank)</span>';
+    if (typeof value === 'number' && !Number.isInteger(value)) return value.toFixed(2);
+    return escapeHtml(value);
+}
+
 function renderTable(columns, data) {
     const head = document.getElementById('table-head');
     const body = document.getElementById('table-body');
-    
     head.innerHTML = `<tr>${columns.map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr>`;
-    
     if (data.length === 0) {
         body.innerHTML = `<tr><td colspan="${columns.length || 1}" style="text-align:center;">No results found.</td></tr>`;
     } else {
-        body.innerHTML = data.map(row => 
-            `<tr>${columns.map(c => `<td>${row[c] !== null ? escapeHtml(row[c]) : ''}</td>`).join('')}</tr>`
+        body.innerHTML = data.map(row =>
+            `<tr>${columns.map(c => `<td>${formatCell(row[c])}</td>`).join('')}</tr>`
         ).join('');
     }
 }
 
 function renderChart(columns, data) {
-    // If there aren't at least 2 columns or any rows, skip making a chart
-    if (columns.length < 2 || data.length === 0) return;
-
-    // Find the first text column for labels, and the first numeric column for values
+    // A bar chart only makes sense for a label column plus a number column, 2 to 50 rows.
+    // If the chart library didn't load, just show the table.
+    if (typeof Chart === 'undefined') return;
+    if (columns.length < 2 || data.length < 2 || data.length > 50) return;
     const labelColumn = columns.find(c => typeof data[0][c] === 'string') || columns[0];
-    const valueColumn = columns.find(c => typeof data[0][c] === 'number') || columns[1];
+    const valueColumn = columns.find(c => c !== labelColumn && typeof data[0][c] === 'number');
+    if (!valueColumn) return;
 
-    // If we didn't find a numeric field to graph, don't display a blank chart
-    if (labelColumn === valueColumn || typeof data[0][valueColumn] !== 'number') return;
-
-    // Extract values array from data rows
-    const labels = data.map(row => row[labelColumn]);
-    const values = data.map(row => row[valueColumn]);
-
-    // Wipe out the old canvas chart context loop if it exists
-    if (currentChart) {
-        currentChart.destroy();
-    }
-
+    if (currentChart) currentChart.destroy();
     document.getElementById('chart-wrapper').classList.remove('hidden');
     const ctx = document.getElementById('myChart').getContext('2d');
-
-    // Draw the neon-themed Chart.js bar graph
     currentChart = new Chart(ctx, {
         type: 'bar',
         data: {
-            labels: labels,
+            labels: data.map(row => row[labelColumn] ?? '(blank)'),
             datasets: [{
-                label: valueColumn.replace('_', ' ').toUpperCase(),
-                data: values,
+                label: valueColumn.replace(/_/g, ' '),
+                data: data.map(row => row[valueColumn]),
                 backgroundColor: 'rgba(57, 255, 20, 0.2)',
                 borderColor: '#39FF14',
                 borderWidth: 2,
@@ -109,9 +124,7 @@ function renderChart(columns, data) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: {
-                legend: { labels: { color: '#ffffff', font: { family: 'Urbanist' } } }
-            },
+            plugins: { legend: { labels: { color: '#ffffff' } } },
             scales: {
                 x: { ticks: { color: '#daffde' }, grid: { color: '#222222' } },
                 y: { ticks: { color: '#daffde' }, grid: { color: '#222222' } }

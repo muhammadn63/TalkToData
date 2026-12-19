@@ -4,6 +4,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 eval/results*.csv
-nyc311.db
+/nyc311.db
 *.db-journal
-nyc_crashes.db
+/nyc_crashes.db

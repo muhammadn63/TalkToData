@@ -314,3 +314,45 @@ def test_crashes_gold_queries_run(tmp_path):
     for q in questions:
         for sql in [q["gold_sql"], *q.get("alt_gold_sql", [])]:
             run_query(sql, db)
+
+
+# --- Web app (offline: the agent is replaced by a fake) ---
+
+import app as webapp  # noqa: E402
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(webapp, "agent_generate_sql",
+                        lambda q, hybrid, db_path: ("SELECT COUNT(*) AS n FROM Album",
+                                                    [("run_query", {}), ("submit_sql", {})]))
+    webapp._visitor_times.clear()
+    webapp._day["count"] = 0
+    return webapp.app.test_client()
+
+
+def test_app_answers_on_chosen_database(client):
+    r = client.post("/generate-and-run", json={"question": "How many albums?", "database": "chinook"})
+    body = r.get_json()
+    assert r.status_code == 200
+    assert body["data"] == [{"n": 347}]
+    assert body["steps"] == ["run_query", "submit_sql"]
+
+
+def test_app_rejects_bad_input(client):
+    assert client.post("/generate-and-run", json={"question": ""}).status_code == 400
+    assert client.post("/generate-and-run", json={"question": "x" * 301}).status_code == 400
+    assert client.post("/generate-and-run",
+                       json={"question": "hi", "database": "../secret"}).status_code == 400
+
+
+def test_app_limits_questions_per_visitor(client, monkeypatch):
+    monkeypatch.setattr(webapp, "PER_VISITOR_PER_HOUR", 2)
+    for _ in range(2):
+        assert client.post("/generate-and-run", json={"question": "q", "database": "chinook"}).status_code == 200
+    assert client.post("/generate-and-run", json={"question": "q", "database": "chinook"}).status_code == 429
+
+
+def test_index_lists_databases(client):
+    page = client.get("/").get_data(as_text=True)
+    assert "Chinook music store" in page

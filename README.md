@@ -2,6 +2,7 @@
 
 Ask questions about a database in plain English. TalkToData turns the question into SQL with an LLM, runs it safely against the database, and shows the result as a table and an automatic chart.
 
+
 **Example:** *"Who are the top 5 customers by total spend?"* produces
 
 ```sql
@@ -13,6 +14,8 @@ GROUP BY c.CustomerId ORDER BY TotalSpend DESC LIMIT 5
 and the results are shown as a table and a bar chart.
 
 ## How it works
+
+The web app uses the **hybrid agent** (the most accurate version in the experiment below): it gets a map of the tables, looks up columns and real values with tools, tests its query, and then submits it. The original one-shot pipeline works like this:
 
 1. **Schema from the database.** At startup the app reads every table, column and foreign key from the database with `PRAGMA table_info` and `PRAGMA foreign_key_list`, so the model always sees the real schema instead of a hand-written copy.
 2. **SQL generation.** The question and schema go to `gpt-4o-mini` at temperature 0. Any Markdown fences the model adds are stripped before the query runs.
@@ -151,7 +154,11 @@ echo "OPENAI_API_KEY=your-key-here" > .env
 python app.py
 ```
 
-Then open http://127.0.0.1:5001. To turn on Flask's debug mode while developing, run `FLASK_DEBUG=1 python app.py`.
+Then open http://127.0.0.1:5001. The database menu lists every database that exists locally (`chinook.db` always; `nyc311.db` and `nyc_crashes.db` after running their loaders). To turn on Flask's debug mode while developing, run `FLASK_DEBUG=1 python app.py`.
+
+### Deploying the demo
+
+The demo runs on [Render](https://render.com) from `render.yaml`. GitHub rejects files over 100 MB, so `make_demo_dbs.py` builds slimmer copies of the NYC databases in `demo_data/` (same rows, fewer text columns), and those are committed. Each question costs a few model calls, so the app limits each visitor to 15 questions an hour and the whole demo to 300 a day (`DEMO_PER_VISITOR_PER_HOUR`, `DEMO_PER_DAY_TOTAL`), and a monthly budget is set on the OpenAI account.
 
 Run the offline tests (no API key needed):
 
@@ -162,15 +169,21 @@ python -m pytest
 ## Project structure
 
 ```
-app.py              Flask routes
+app.py              Flask routes, database menu, demo limits
+load_311.py         NYC 311 CSV -> nyc311.db
+load_crashes.py     NYC crashes CSV -> nyc_crashes.db (crashes + vehicles tables)
+make_demo_dbs.py    Slim copies of the NYC databases for the online demo (demo_data/)
+render.yaml         Render deployment settings
 nl2sql.py           Schema reading, SQL generation, cleaning, validation, read-only execution
 agent.py            Agent and hybrid versions: tools, table map, agent loop
 eval/
   questions.json    30 questions with gold SQL
   heldout.json      10 held-out questions, never used for tuning
+  nyc311.json       15 NYC 311 questions
+  crashes.json      15 NYC crash questions
   run_eval.py       Execution-accuracy evaluation (one-shot, agent or hybrid; repeated runs)
 tests/
-  test_nl2sql.py    Guardrail, schema, scoring and agent tests (32, no API key needed)
+  test_nl2sql.py    Guardrail, schema, scoring, loader, agent and web app tests (42, no API key needed)
 templates/          HTML page
 static/             JavaScript (table + Chart.js) and CSS
 chinook.db          Chinook sample database (music store: artists, albums, tracks, customers, invoices)

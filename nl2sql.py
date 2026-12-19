@@ -137,10 +137,10 @@ def validate_sql(sql):
     # so "SELECT 1; DROP TABLE x" fails before anything runs.
 
 
-def generate_sql(question):
+def generate_sql(question, db_path=DB_PATH):
     system_prompt = (
         "You translate questions into SQLite queries for this database.\n"
-        f"Schema:\n{get_db_schema()}\n\n"
+        f"Schema:\n{get_db_schema(db_path)}\n\n"
         "Rules: return ONE read-only SELECT query and nothing else. "
         "No markdown, no explanation. Use only the tables and columns listed.\n"
         "- When grouping by an entity, GROUP BY its primary key and also SELECT its "
@@ -148,7 +148,7 @@ def generate_sql(question):
         "Names are not unique, so never group by name alone.\n"
         "- When grouping by a plain value column (a category, a city, a borough), GROUP BY that column only, never by the primary key of the rows being counted."
     )
-    notes = db_notes()
+    notes = db_notes(db_path)
     if notes:
         system_prompt += "\n" + notes
     response = get_client().chat.completions.create(
